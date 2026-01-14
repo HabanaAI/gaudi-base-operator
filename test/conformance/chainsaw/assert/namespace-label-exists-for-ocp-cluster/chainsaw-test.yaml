@@ -1,0 +1,34 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: test-monitoring-label-exists-for-ns-habana-ai-operator-ocp-cluster
+spec:
+  steps:
+  - name: step-00-verify-is-openshift
+    try:
+    # Check for an OpenShift ns.
+    # If exit code != 0, the test fails.
+    - script:
+        content: |
+          kubectl get ns -o json | grep -qi openshift
+        check:
+          ($error != null): false
+
+  - name: step-01-arrange-operator-install-verify-namespace-exists
+    try:
+    - apply:
+        file: operator-install.yaml
+    - assert:
+        file: ns.yaml
+
+  - name: step-02-arrange-verify-deployment-exists-at-correct-namespace
+    try:
+    - assert:
+        file: deployment.yaml
+
+  - name: step-03-act-and-assert
+    try:
+    - apply:
+        file: clusterpolicy.yaml
+    - assert:
+        file: ns-ready.yaml

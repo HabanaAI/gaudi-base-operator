@@ -1,0 +1,21 @@
+path: "/etc/docker/daemon.json"
+installationScript: |
+  CFG="/host{{ .path }}"
+  HABANA_CFG="/host/etc/habana-container-runtime/config.toml"
+
+  # Backup original config if not already backed up
+  if [ ! -f "${CFG}.original" ]; then
+    cp "$CFG" "${CFG}.original"
+  fi
+
+  /usr/bin/habana-container-toolkit config --config $HABANA_CFG --set='Runtime.Mode=cdi'
+  /usr/bin/habana-container-toolkit runtime configure --runtime docker --config $CFG --enable-cdi --restart-on-change
+
+removalScript: |
+  CFG="/host{{ .path }}"
+  if [ -f "${CFG}.original" ]; then
+    mv "${CFG}.original" "$CFG"
+    nsenter --target 1 --mount --uts --ipc --net --pid -- kill -1 $(pgrep dockerd)
+  fi
+
+configuration: ""

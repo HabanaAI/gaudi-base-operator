@@ -1,0 +1,36 @@
+# Validates that essential Prometheus operator CRDs are installed and ready
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: servicemonitors.monitoring.coreos.com
+status:
+  conditions:
+  - type: Established
+    status: "True"
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: prometheuses.monitoring.coreos.com
+status:
+  conditions:
+  - type: Established
+    status: "True"
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: prometheusrules.monitoring.coreos.com
+status:
+  conditions:
+  - type: Established
+    status: "True"
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: alertmanagers.monitoring.coreos.com
+status:
+  conditions:
+  - type: Established
+    status: "True"

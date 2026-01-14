@@ -1,0 +1,18 @@
+# Users should add their list of servers here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bmc-monitoring-conf
+  namespace: habana-ai-operator
+data:
+  config.json: |
+    {
+     "username": "",
+     "password": "",
+     "port": "5000",
+     "servers": [
+      {
+       "hostname": "<BMC_HOSTNAME>",
+       "srv": "<HOSTNAME>"
+      }
+    ]

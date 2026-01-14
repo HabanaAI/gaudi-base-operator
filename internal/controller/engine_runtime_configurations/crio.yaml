@@ -1,0 +1,15 @@
+path: "/etc/crio/crio.conf.d/99-habana.conf"
+installationScript: |
+  CFG="/host{{ .path }}"
+  HABANA_CFG="/host/etc/habana-container-runtime/config.toml"
+  /usr/bin/habana-container-toolkit config --config $HABANA_CFG --set='Runtime.Mode=cdi'
+  touch $CFG
+  /usr/bin/habana-container-toolkit runtime configure --runtime crio --config $CFG --enable-cdi --restart-on-change
+
+removalScript: |
+  if [ -f /host{{ .path }} ]; then
+    rm /host{{ .path }}
+    nsenter --target 1 --mount --uts --ipc --net --pid -- kill -1 $(pgrep crio)
+  fi
+
+configuration: ""

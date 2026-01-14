@@ -1,0 +1,189 @@
+apiVersion: habanalabs.habana.ai/v1
+kind: ClusterPolicy
+metadata:
+  name: {{ .Values.clusterpolicy.name }}
+spec:
+  {{- if .Values.clusterpolicy.image_registry }}
+  image_registry: {{ $.Values.clusterpolicy.image_registry }}
+  {{- end }}
+  {{- if .Values.clusterpolicy.proxy.config_map_name }}
+  proxy:
+    config_map_name: {{ .Values.clusterpolicy.proxy.config_map_name }}
+  {{- end }}
+  driver:
+    driver_loader:
+    {{- if .Values.clusterpolicy.driver.driver_loader.images }}
+      images:
+      {{- range $os, $image := .Values.clusterpolicy.driver.driver_loader.images }}
+        {{ $os }}:
+          repository: {{ $image.repository }}
+          tag: "{{ $image.tag }}"
+      {{- end }}
+    {{- end }}
+      resources:
+        limits:
+        {{- if .Values.clusterpolicy.driver.driver_loader.resources.limits.cpu }}
+          cpu: {{ .Values.clusterpolicy.driver.driver_loader.resources.limits.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.driver.driver_loader.resources.limits.memory }}
+          memory: {{ .Values.clusterpolicy.driver.driver_loader.resources.limits.memory }}
+        {{- end }}
+        requests:
+        {{- if .Values.clusterpolicy.driver.driver_loader.resources.requests.cpu }}
+          cpu: {{ .Values.clusterpolicy.driver.driver_loader.resources.requests.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.driver.driver_loader.resources.requests.memory }}
+          memory: {{ .Values.clusterpolicy.driver.driver_loader.resources.requests.memory }}
+        {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.hugepage }}
+      hugepage: {{ .Values.clusterpolicy.driver.driver_loader.hugepage }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.external_ports }}
+      external_ports: {{ .Values.clusterpolicy.driver.driver_loader.external_ports }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.firmware_flush }}
+      firmware_flush: {{ .Values.clusterpolicy.driver.driver_loader.firmware_flush }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.repo_server }}
+      repo_server: {{ .Values.clusterpolicy.driver.driver_loader.repo_server }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.repo_path }}
+      repo_path: {{ .Values.clusterpolicy.driver.driver_loader.repo_path}}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.mlnx_ofed_repo_path }}
+      mlnx_ofed_repo_path: {{ .Values.clusterpolicy.driver.driver_loader.mlnx_ofed_repo_path }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.driver.driver_loader.mlnx_ofed_version }}
+      mlnx_ofed_version: {{ .Values.clusterpolicy.driver.driver_loader.mlnx_ofed_version}}
+    {{- end }}
+    driver_runner:
+      image:
+        repository: {{ .Values.clusterpolicy.driver.driver_runner.image.repository }}
+        tag: "{{ .Values.clusterpolicy.driver.driver_runner.image.tag }}"
+      resources:
+        limits:
+        {{- if .Values.clusterpolicy.driver.driver_runner.resources.limits.cpu }}
+          cpu: {{ .Values.clusterpolicy.driver.driver_runner.resources.limits.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.driver.driver_runner.resources.limits.memory }}
+          memory: {{ .Values.clusterpolicy.driver.driver_runner.resources.limits.memory }}
+        {{- end }}
+        requests:
+        {{- if .Values.clusterpolicy.driver.driver_runner.resources.requests.cpu }}
+          cpu: {{ .Values.clusterpolicy.driver.driver_runner.resources.requests.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.driver.driver_runner.resources.requests.memory }}
+          memory: {{ .Values.clusterpolicy.driver.driver_runner.resources.requests.memory }}
+        {{- end }}
+  device_plugin:
+    image:
+      repository: {{ .Values.clusterpolicy.device_plugin.image.repository }}
+      tag: "{{ .Values.clusterpolicy.device_plugin.image.tag }}"
+    resources:
+      limits:
+      {{- if .Values.clusterpolicy.device_plugin.resources.limits.cpu }}
+        cpu: {{ .Values.clusterpolicy.device_plugin.resources.limits.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.device_plugin.resources.limits.memory }}
+        memory: {{ .Values.clusterpolicy.device_plugin.resources.limits.memory }}
+      {{- end }}
+      requests:
+      {{- if .Values.clusterpolicy.device_plugin.resources.requests.cpu }}
+        cpu: {{ .Values.clusterpolicy.device_plugin.resources.requests.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.device_plugin.resources.requests.memory }}
+        memory: {{ .Values.clusterpolicy.device_plugin.resources.requests.memory }}
+      {{- end }}
+  runtime:
+    runner:
+      image:
+        repository: {{ .Values.clusterpolicy.runtime.runner.image.repository }}
+        tag: "{{ .Values.clusterpolicy.runtime.runner.image.tag }}"
+      resources:
+        limits:
+        {{- if .Values.clusterpolicy.runtime.runner.resources.limits.cpu }}
+          cpu: {{ .Values.clusterpolicy.runtime.runner.resources.limits.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.runtime.runner.resources.limits.memory }}
+          memory: {{ .Values.clusterpolicy.runtime.runner.resources.limits.memory }}
+        {{- end }}
+        requests:
+        {{- if .Values.clusterpolicy.runtime.runner.resources.requests.cpu }}
+          cpu: {{ .Values.clusterpolicy.runtime.runner.resources.requests.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.runtime.runner.resources.requests.memory }}
+          memory: {{ .Values.clusterpolicy.runtime.runner.resources.requests.memory }}
+        {{- end }}
+    configuration:
+      container_engine: {{ .Values.clusterpolicy.runtime.configuration.container_engine }}
+    {{- if .Values.clusterpolicy.runtime.configuration.engine_container_runtime_configuration }}
+      engine_container_runtime_configuration: {{ .Values.clusterpolicy.runtime.configuration.engine_container_runtime_configuration }}
+    {{- end }}
+    {{- if .Values.clusterpolicy.runtime.configuration.habana_container_runtime_configuration }}
+      habana_container_runtime_configuration: {{ .Values.clusterpolicy.runtime.configuration.habana_container_runtime_configuration }}
+    {{- end }}
+  metric_exporter:
+    runner:
+      image:
+        repository: {{ .Values.clusterpolicy.metric_exporter.runner.image.repository }}
+        tag: "{{ .Values.clusterpolicy.metric_exporter.runner.image.tag }}"
+      resources:
+        limits:
+        {{- if .Values.clusterpolicy.metric_exporter.runner.resources.limits.cpu }}
+          cpu: {{ .Values.clusterpolicy.metric_exporter.runner.resources.limits.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.metric_exporter.runner.resources.limits.memory }}
+          memory: {{ .Values.clusterpolicy.metric_exporter.runner.resources.limits.memory }}
+        {{- end }}
+        requests:
+        {{- if .Values.clusterpolicy.metric_exporter.runner.resources.requests.cpu }}
+          cpu: {{ .Values.clusterpolicy.metric_exporter.runner.resources.requests.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.metric_exporter.runner.resources.requests.memory }}
+          memory: {{ .Values.clusterpolicy.metric_exporter.runner.resources.requests.memory }}
+        {{- end }}
+    port: {{ .Values.clusterpolicy.metric_exporter.runner.port }}
+    interval: {{ .Values.clusterpolicy.metric_exporter.runner.interval }}
+  feature_discovery:
+    runner:
+      image:
+        repository: {{ .Values.clusterpolicy.feature_discovery.runner.image.repository }}
+        tag: "{{ .Values.clusterpolicy.feature_discovery.runner.image.tag }}"
+      resources:
+        limits:
+        {{- if .Values.clusterpolicy.feature_discovery.runner.resources.limits.cpu }}
+          cpu: {{ .Values.clusterpolicy.feature_discovery.runner.resources.limits.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.feature_discovery.runner.resources.limits.memory }}
+          memory: {{ .Values.clusterpolicy.feature_discovery.runner.resources.limits.memory }}
+        {{- end }}
+        requests:
+        {{- if .Values.clusterpolicy.feature_discovery.runner.resources.requests.cpu }}
+          cpu: {{ .Values.clusterpolicy.feature_discovery.runner.resources.requests.cpu }}
+        {{- end }}
+        {{- if .Values.clusterpolicy.feature_discovery.runner.resources.requests.memory }}
+          memory: {{ .Values.clusterpolicy.feature_discovery.runner.resources.requests.memory }}
+        {{- end }}
+    nfd_plugin: {{ .Values.clusterpolicy.feature_discovery.nfd_plugin }}
+  bmc_monitoring:
+    image:
+      repository: {{ .Values.clusterpolicy.bmc_monitoring.image.repository }}
+      tag: "{{ .Values.clusterpolicy.bmc_monitoring.image.tag }}"
+    resources:
+      limits:
+      {{- if .Values.clusterpolicy.bmc_monitoring.resources.limits.cpu }}
+        cpu: {{ .Values.clusterpolicy.bmc_monitoring.resources.limits.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.bmc_monitoring.resources.limits.memory }}
+        memory: {{ .Values.clusterpolicy.bmc_monitoring.resources.limits.memory }}
+      {{- end }}
+      requests:
+      {{- if .Values.clusterpolicy.bmc_monitoring.resources.requests.cpu }}
+        cpu: {{ .Values.clusterpolicy.bmc_monitoring.resources.requests.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.bmc_monitoring.resources.requests.memory }}
+        memory: {{ .Values.clusterpolicy.bmc_monitoring.resources.requests.memory }}
+      {{- end }}
+{{- if .Values.clusterpolicy.nodeSelector }}
+  node_selector: "{{ .Values.clusterpolicy.nodeSelector }}"
+{{- end }}

@@ -1,0 +1,180 @@
+/*
+Copyright 2024 Intel Corporation. All Rights Reserved.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/
+
+package controller
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	habanalabsv1 "github.com/HabanaAI/habana-ai-operator/api/v1"
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+)
+
+const (
+	IsOpenshift    = true
+	IsNotOpenshift = false
+)
+
+// getResources returns the resources from the cp if exist or the default
+func getResources(cpResources habanalabsv1.ClusterPolicyContainerLimitsAndRequests, defaultResources resources) resources {
+	var resources resources
+
+	resources.limitCpu = cmp.Or(cpResources.Limits.CPU, defaultResources.limitCpu)
+	resources.limitMemory = cmp.Or(cpResources.Limits.Memory, defaultResources.limitMemory)
+	resources.requestCpu = cmp.Or(cpResources.Requests.CPU, defaultResources.requestCpu)
+	resources.requestMemory = cmp.Or(cpResources.Requests.Memory, defaultResources.requestMemory)
+
+	return resources
+}
+
+// Return the status of a daemonset
+func getDaemonSetStatus(ctx context.Context, client client.Client, obj *appsv1.DaemonSet) (string, error) {
+	currentObjKind := &appsv1.DaemonSet{}
+	err := client.Get(ctx, types.NamespacedName{Name: obj.GetName(), Namespace: obj.GetNamespace()}, currentObjKind)
+	if err != nil {
+		if errors.IsNotFound(err) {
+			return "Not exists", nil
+		}
+		return "", err
+	}
+
+	currentStatus := currentObjKind.Status
+	switch {
+	case currentStatus.DesiredNumberScheduled == 0:
+		return "Unscheduled", nil
+	case currentStatus.CurrentNumberScheduled < currentStatus.DesiredNumberScheduled:
+		return "Error", nil
+	case currentStatus.NumberReady < currentStatus.DesiredNumberScheduled:
+		return "In progress", nil
+	default:
+		return "Ready", nil
+	}
+}
+
+func condStatus(cond bool) metav1.ConditionStatus {
+	if cond {
+		return metav1.ConditionTrue
+	} else {
+		return metav1.ConditionFalse
+	}
+}
+
+func updateStatusCondition(ctx context.Context, client client.Client, cp *habanalabsv1.ClusterPolicy, condition metav1.Condition) error {
+	condition.LastTransitionTime = metav1.Now()
+
+	// Update the existing condition from the slice if exists
+	updated := false
+	for i, currentCondition := range cp.Status.Conditions {
+		if condition.Reason == currentCondition.Reason {
+			// If no update is required do nothing
+			if currentCondition.Status == condition.Status && currentCondition.Message == condition.Message {
+				return nil
+			}
+			cp.Status.Conditions[i] = condition
+			updated = true
+			break
+		}
+	}
+
+	if !updated {
+		cp.Status.Conditions = append(cp.Status.Conditions, condition)
+	}
+
+	return client.Status().Update(ctx, cp)
+}
+
+func getStatusConditionStatus(cp *habanalabsv1.ClusterPolicy, reason string) bool {
+	for _, condition := range cp.Status.Conditions {
+		if reason == condition.Reason {
+			if condition.Status == "True" {
+				return true
+			}
+			break
+		}
+	}
+	return false
+}
+
+func validateImageInput(img habanalabsv1.ClusterPolicyContainerImage) error {
+	if !isRepositoryValid(img.Repository) {
+		return fmt.Errorf("image repository is invalid: %s", img.Repository)
+	}
+
+	if !isTagValid(img.Tag) {
+		return fmt.Errorf("image tag is invalid: %s", img.Tag)
+	}
+
+	return nil
+}
+
+func isRepositoryValid(repo string) bool {
+	if len(repo) == 0 {
+		return false
+	}
+
+	parts := strings.SplitN(repo, "/", 2)
+	if len(parts) != 2 {
+		return false
+	}
+
+	host := parts[0]
+	path := parts[1]
+
+	// If the host contains dots, we consider it to be a hostname/IP
+	if strings.Contains(host, ".") {
+		// Should start with alphanum, may have dots in between, end with alphanum + optional port
+		hostRegex := regexp.MustCompile(`^((([a-zA-Z0-9][a-zA-Z0-9-])*[a-zA-Z0-9])+\.)*[a-zA-Z0-9]+(:\d+)?$`)
+		if !hostRegex.MatchString(host) {
+			return false
+		}
+	} else {
+		// If there's no host part, the whole repo is considered a path
+		path = repo
+	}
+
+	parts = strings.Split(path, "/")
+	for _, part := range parts {
+		if len(part) == 0 {
+			return false
+		}
+
+		// Each directory should start and end with alphanum.
+		pathRegex := regexp.MustCompile(`^[a-zA-Z0-9]+[a-zA-Z0-9-_\.]*[a-zA-Z0-9]+$`)
+		if !pathRegex.MatchString(part) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isTagValid(tag string) bool {
+	if len(tag) == 0 {
+		return false
+	}
+
+	tagRegex := regexp.MustCompile(`^([a-zA-Z0-9][a-zA-Z0-9._~-]*)[a-zA-Z0-9]$`)
+
+	return tagRegex.MatchString(tag)
+}

@@ -1,0 +1,166 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: test-operator-vanilla-k8s-e2e
+  labels:
+    test-category: operator
+    test-type: e2e
+    platform: vanilla-k8s
+spec:
+  description: |
+    End-to-end tests for Habana AI Operator on vanilla Kubernetes:
+    1. Create namespace with security labels
+    2. Create proxy configmap if HTTP_PROXY is set
+    3. Deploy operator via Helm
+    4. Wait for operator deployment to be ready
+    5. Wait for ClusterPolicy to be Ready
+    6. Apply and validate test jobs (driver, device-plugin, runtime)
+    7. Validate hugepages configuration
+    8. Verify habanalabs driver is loaded
+    9. Cleanup handled by Chainsaw
+  namespace: habana-ai-operator
+  timeouts:
+    apply: 5m
+    assert: 10m
+    delete: 5m
+  steps:
+  - name: step-01-create-namespace
+    description: "Create habana-ai-operator namespace with security labels"
+    try:
+    - apply:
+        file: namespace.yaml
+
+  - name: step-02-create-proxy-configmap
+    description: "Create proxy configmap if HTTP_PROXY is set"
+    try:
+    - script:
+        content: |
+          if [ -n "${HTTP_PROXY}" ]; then
+            kubectl create configmap proxy \
+              --from-literal=http_proxy=${HTTP_PROXY} \
+              --from-literal=https_proxy=${HTTPS_PROXY} \
+              --from-literal=no_proxy=${NO_PROXY} \
+              --from-literal=HTTP_PROXY=${HTTP_PROXY} \
+              --from-literal=HTTPS_PROXY=${HTTPS_PROXY} \
+              --from-literal=NO_PROXY=${NO_PROXY} \
+              -n habana-ai-operator --dry-run=client -o yaml | kubectl apply -f -
+          else
+            echo "No HTTP_PROXY set, skipping proxy configmap creation"
+          fi
+        check:
+          ($error != null): false
+
+  - name: step-03-deploy-operator-helm
+    description: "Deploy Habana AI Operator using Helm"
+    try:
+    - script:
+        content: |
+          # Ensure helm binary is available
+          if ! command -v helm > /dev/null 2>&1; then
+            echo "Error: helm command not found"
+            exit 1
+          fi
+
+          # Debug: Print environment variables
+          echo "ARTIFACTORY_HELM_REPO=${ARTIFACTORY_HELM_REPO}"
+          echo "ARTIFACTORY_SERVER=${ARTIFACTORY_SERVER}"
+          echo "VERSION=${VERSION}"
+
+          # Validate required variables
+          if [ -z "${ARTIFACTORY_HELM_REPO}" ] || [ -z "${ARTIFACTORY_SERVER}" ] || [ -z "${VERSION}" ]; then
+            echo "Error: Missing required environment variables"
+            exit 1
+          fi
+
+          # Add Helm repo
+          helm repo add "${ARTIFACTORY_HELM_REPO}" "https://${ARTIFACTORY_SERVER}/artifactory/api/helm/${ARTIFACTORY_HELM_REPO}"
+          helm repo update
+
+          # Install operator
+          if [ -n "${HTTP_PROXY}" ]; then
+            helm install habana-ai-operator "${ARTIFACTORY_HELM_REPO}/habana-ai-operator" \
+              --version "${VERSION}" \
+              -n habana-ai-operator \
+              --set clusterpolicy.proxy.config_map_name=proxy
+          else
+            helm install habana-ai-operator "${ARTIFACTORY_HELM_REPO}/habana-ai-operator" \
+              --version "${VERSION}" \
+              -n habana-ai-operator
+          fi
+        check:
+          ($error != null): false
+
+  - name: step-04-wait-operator-deployment
+    description: "Wait for operator deployment to be ready"
+    try:
+    - assert:
+        file: operator-deployment-ready.yaml
+        timeout: 5m
+
+  - name: step-05-wait-clusterpolicy-ready
+    description: "Wait for ClusterPolicy to be Ready"
+    try:
+    - assert:
+        file: clusterpolicy-ready.yaml
+        timeout: 120m
+
+  - name: step-06-apply-test-jobs
+    description: "Apply test jobs for driver, device-plugin, and runtime"
+    try:
+    - script:
+        content: echo -n "${ARTIFACTORY_SERVER}/${ARTIFACTORY_TEST_IMAGE}"
+        outputs:
+        - name: TEST_IMAGE
+          value: ($stdout)
+    - apply:
+        file: test_habana_driver.yaml
+    - apply:
+        file: test_habana_device_plugin.yaml
+    - apply:
+        file: test_habana_runtime.yaml
+    - script:
+        content: |
+          echo "Checking job status after creation..."
+          kubectl get jobs -n habana-ai-operator
+          echo "Checking driver-test job details..."
+          kubectl describe job driver-test -n habana-ai-operator || true
+          echo "Checking pods for driver-test job..."
+          kubectl get pods -n habana-ai-operator -l job-name=driver-test || true
+        check:
+          ($error != null): false
+
+  - name: step-07-wait-jobs-complete
+    description: "Wait for all test jobs to complete successfully"
+    try:
+    - assert:
+        file: driver-test-job.yaml
+        timeout: 10m
+    - assert:
+        file: device-plugin-test-job.yaml
+        timeout: 10m
+    - assert:
+        file: runtime-test-job.yaml
+        timeout: 10m
+
+  - name: step-08-validate-hugepages
+    description: "Validate hugepages configuration"
+    try:
+    - script:
+        content: |
+          hugepage=$(kubectl describe node | grep hugepages-2Mi | head -n 1 | awk '{print $NF}')
+          if [ "${hugepage}" != "15554Mi" ]; then
+            echo "Hugepage is ${hugepage}, expected 15554Mi"
+            exit 1
+          fi
+          echo "Hugepage validation passed: ${hugepage}"
+        check:
+          ($error != null): false
+
+  - name: step-09-check-driver-loaded
+    description: "Verify habanalabs driver is loaded"
+    try:
+    - script:
+        content: |
+          lsmod | grep -i habanalabs
+        check:
+          ($error != null): false

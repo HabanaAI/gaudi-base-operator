@@ -1,0 +1,29 @@
+# Validates that Prometheus operator deployment is ready and running
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus-operator
+  namespace: default
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+  availableReplicas: 1
+  conditions:
+  - type: Available
+    status: "True"
+---
+# Alternative location check - some versions install in prometheus-system namespace
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus-operator
+  namespace: prometheus-system
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+  availableReplicas: 1
+  conditions:
+  - type: Available
+    status: "True"

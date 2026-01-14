@@ -1,0 +1,28 @@
+{{- if eq .Values.clusterpolicy.feature_discovery.nfd_plugin true }}
+apiVersion: nfd.k8s-sigs.io/v1alpha1
+kind: NodeFeatureRule
+metadata:
+  name: {{ include "habana-ai-operator.fullname" . }}-gaudi-device-rule
+  labels:
+  {{- include "habana-ai-operator.labels" . | nindent 4 }}
+spec:
+  rules:
+  - labels:
+      intel.feature.node.kubernetes.io/gaudi-pci: "true"
+    matchFeatures:
+    - feature: pci.device
+      matchExpressions:
+        device:
+          op: In
+          value:
+          - "1020"
+          - "1030"
+          - "1060"
+          - "1061"
+          - "1062"
+        vendor:
+          op: In
+          value:
+          - 1da3
+    name: intel.gaudi
+{{- end }}

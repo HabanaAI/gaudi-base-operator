@@ -1,0 +1,7 @@
+## Append samples of your project ##
+resources:
+- habanalabs_v1_clusterpolicy.yaml
+- service_monitor_metric_exporter.yaml
+- cm_bmc_monitoring.yaml
+- service_monitor_bmc_monitoring.yaml
+#+kubebuilder:scaffold:manifestskustomizesamples

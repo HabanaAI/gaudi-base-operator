@@ -1,0 +1,41 @@
+# Validates that cert-manager webhook is functional and ready
+# This matches the current Go test logic: kubectl wait deployment.apps/cert-manager-webhook --for condition=Available
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cert-manager-webhook
+  namespace: cert-manager
+spec:
+  replicas: 1
+status:
+  readyReplicas: 1
+  availableReplicas: 1
+  conditions:
+  - type: Available
+    status: "True"
+---
+# Verify that the webhook configuration exists and is properly configured
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionWebhook
+metadata:
+  name: cert-manager-webhook
+webhooks:
+- name: webhook.cert-manager.io
+  clientConfig:
+    service:
+      name: cert-manager-webhook
+      namespace: cert-manager
+  admissionReviewVersions: ["v1", "v1beta1"]
+---
+# Verify that the webhook service exists and is ready
+apiVersion: v1
+kind: Service
+metadata:
+  name: cert-manager-webhook
+  namespace: cert-manager
+spec:
+  ports:
+  - name: https
+    port: 443
+    protocol: TCP
+    targetPort: 10250

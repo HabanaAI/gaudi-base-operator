@@ -1,0 +1,23 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: device-plugin-test
+  namespace: habana-ai-operator
+spec:
+  completions: 1
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+      - name: pt
+        image: artifactory-kfs.habana-labs.com/docker/alpine:latest
+        command:
+        - /bin/sh
+        - -c
+        args:
+        - ls /dev/accel/accel0 /dev/accel/accel_controlD0
+        resources:
+          limits:
+            habana.ai/gaudi: "1"
+      restartPolicy: Never
