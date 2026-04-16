@@ -5,6 +5,7 @@ kind: ClusterPolicy
 metadata:
   name: habana-ai
 spec:
+  accelerator_allocation_mode: device-plugin
   image_registry: docker.io
   driver:
     driver_loader:
@@ -50,6 +51,17 @@ spec:
     image:
       repository: docker.io/intel/gaudi-device-plugin
       tag: "DEVICE_PLUGIN_TAG"
+    resources:
+      limits:
+        cpu: 20m
+        memory: 64Mi
+      requests:
+        cpu: 10m
+        memory: 32Mi
+  dra_resource_driver:
+    image:
+      repository: ghcr.io/intel/intel-resource-drivers-for-kubernetes/intel-gaudi-resource-driver
+      tag: "v0.6.1"
     resources:
       limits:
         cpu: 20m

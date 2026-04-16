@@ -40,6 +40,7 @@ kind: ClusterPolicy
 metadata:
   name: example-name
 spec:
+  accelerator_allocation_mode: device-plugin # one of: device-plugin, dra
   image_registry: example-registry.com
   driver:
     driver_loader:
@@ -77,6 +78,17 @@ spec:
   device_plugin:
     image:
       repository: example-registry.com/device-plugin-repo
+      tag: "example-tag"
+    resources:
+      limits:
+          cpu: cpu_str_or_int_optional
+          memory: memory_str_optional
+      requests:
+          cpu: cpu_str_or_int_optional
+          memory: memory_str_optional
+  dra_resource_driver:
+    image:
+      repository: example-registry.com/dra-resource-driver-repo
       tag: "example-tag"
     resources:
       limits:
@@ -177,6 +189,15 @@ For a pod to use Habana hardware it needs to request the resource type habana.ai
 This daemon set has an affinity to a labels indicating that there is Habana hardware on the node and that the driver is loaded on the server.
 
 [Official documentation](https://docs.habana.ai/en/latest/Orchestration/Gaudi_Kubernetes/Device_Plugin_for_Kubernetes.html)
+
+### DRA Resource Driver
+As an alternative to the Device Plugin, the operator can install a DRA resource driver daemon set.
+
+Use `spec.accelerator_allocation_mode` to select the allocation mode:
+- `device-plugin` (default): install the Device Plugin daemon set.
+- `dra`: install the DRA resource driver daemon set.
+
+These two modes are mutually exclusive. The operator reconciles only the selected mode and deletes the other daemon set.
 
 ### Metric exporter
 This daemon set exports metrics about the node and the Habana devices on it.

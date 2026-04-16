@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Intel Corporation. All Rights Reserved.
+Copyright 2024-2026 Intel Corporation. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -166,6 +166,7 @@ var _ = Describe("ClusterPolicy Controller", func() {
 				Finalizer:              finalizers.NewFinalizer(k8sClient),
 				DriverReconciler:       NewDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
 				DevicePluginReconciler: NewDevicePluginReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				DRAResourceDriver:      NewDRAResourceDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
 				RuntimeReconciler:      NewRuntimeReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
 				FeatureDiscovery:       NewFeatureDiscoveryReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
 				BmcMonitoring:          NewBmcMonitoringReconciler(k8sClient, scheme, os.Getenv("NAMESPACE")),
@@ -431,6 +432,7 @@ var _ = Describe("ClusterPolicy Controller", func() {
 			Expect(clusterPolicyConditions).To(ContainElements(clusterPolicyAvailableConditionName,
 				driverReadyConditionName,
 				devicePluginReadyConditionName,
+				draResourceDriverReadyConditionName,
 				runtimeReadyConditionName,
 				featureDiscoveryReadyConditionName,
 				metricExporterReadyConditionName,

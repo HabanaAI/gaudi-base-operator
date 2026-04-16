@@ -1,0 +1,30 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: runtime-test
+  namespace: habana-ai-operator
+spec:
+  completions: 1
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+      - name: pt
+        image: artifactory-kfs.habana-labs.com/docker/alpine:latest
+        command:
+        - /bin/sh
+        - -c
+        args:
+        - |
+          ls /dev/accel/*;
+          # won't work at g1
+          # ls /dev/infiniband/*;
+          cat /etc/habanalabs/macAddrInfo.json
+        resources:
+          limits:
+            habana.ai/gaudi: "1"
+        env:
+        - name: "HABANA_VISIBLE_DEVICES"
+          value: "0"
+      restartPolicy: Never

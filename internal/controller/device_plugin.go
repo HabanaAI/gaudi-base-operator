@@ -124,7 +124,6 @@ func (r *DevicePluginReconciler) Reconcile(ctx context.Context, cp *habanalabsv1
 
 func (r *DevicePluginReconciler) Delete(ctx context.Context, cp *habanalabsv1.ClusterPolicy) error {
 	logger := log.FromContext(ctx).WithValues("component", r.component)
-
 	logger.Info("Deleting managed resources")
 
 	ds := models.DaemonSet(cp, r.component, r.namespace)
@@ -152,11 +151,19 @@ func (r *DevicePluginReconciler) Delete(ctx context.Context, cp *habanalabsv1.Cl
 	if err != nil {
 		return fmt.Errorf("getting daemonset status: %w", err)
 	}
+
+	status := condStatus(daemonSetStatus == reconcilers.ComponentReady)
+	message := daemonSetStatus
+	if cp.Spec.AcceleratorAllocationMode == habanalabsv1.AcceleratorAllocationModeDRA {
+		status = metav1.ConditionTrue
+		message = "Disabled by accelerator allocation mode: device-plugin was deleted"
+	}
+
 	err = updateStatusCondition(ctx, r.client, cp, metav1.Condition{
 		Type:    devicePluginReadyConditionName,
-		Status:  condStatus(daemonSetStatus == reconcilers.ComponentReady),
+		Status:  status,
 		Reason:  devicePluginReadyConditionName,
-		Message: daemonSetStatus,
+		Message: message,
 	})
 	if err != nil {
 		return fmt.Errorf("updating cluster policy status: %w", err)

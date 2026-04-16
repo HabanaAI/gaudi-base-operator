@@ -121,6 +121,48 @@ func TestRuntimeReconcile(t *testing.T) {
 	reconcileExistingAndUpdate(ctx, t, r, cp, c, objs, checkUpdateFunc)
 }
 
+// Test if ContainerRuntimeConfigurationPath was put correctly to deamonset
+func TestRuntimeReconcileWithCustomConfigPath(t *testing.T) {
+	namespace := "ns"
+	customPath := "/etc/custom/containerd/config.toml"
+	cp := &habanalabsv1.ClusterPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "cluster-policy",
+		},
+		Spec: habanalabsv1.ClusterPolicySpec{
+			Runtime: habanalabsv1.ClusterPolicySpecRuntime{
+				Runner: habanalabsv1.ClusterPolicyContainer{
+					Image: habanalabsv1.ClusterPolicyContainerImage{
+						Repository: "vault.habana.ai/habana-runtime",
+						Tag:        "1.0.0",
+					},
+				},
+				Configuration: habanalabsv1.ClusterPolicySpecRuntimeConfiguration{
+					ContainerEngine:                   "containerd",
+					ContainerRuntimeConfigurationPath: customPath,
+				},
+			},
+		},
+	}
+
+	c, scheme := utils.CreateClientAndScheme(cp)
+
+	r := NewRuntimeReconciler(c, scheme, namespace, IsNotOpenshift)
+
+	config, err := r.getEngineConfiguration(cp)
+	require.NoError(t, err)
+
+	require.Equal(t, customPath, config.Path, "custom config path not set correctly in engine configuration")
+
+	// Check first line if is equal to CFG="/host{{ .path }}"
+	require.True(
+		t,
+		strings.HasPrefix(config.InstallationScript,
+			fmt.Sprintf(`CFG="/host%s"`, customPath)),
+		"custom config path not set correctly in installation script",
+	)
+}
+
 func TestRuntimeReconcileErrorsOnCreate(t *testing.T) {
 	ctx := context.Background()
 

@@ -1,9 +1,10 @@
 # Copyright (c) 2024 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-FROM golang:1.25.5 AS base
+FROM golang:1.25.8 AS golang
+FROM gcr.io/distroless/static:nonroot AS distroless
 
-FROM base AS workspace
+FROM golang AS workspace
 ARG HTTP_PROXY=""
 ARG HTTPS_PROXY=""
 ARG NO_PROXY=""
@@ -19,7 +20,7 @@ ARG REMOTE_GID=$REMOTE_UID
 RUN getent group ${REMOTE_GID} > /dev/null 2>&1 || groupadd --gid ${REMOTE_GID} ${REMOTE_USER}
 RUN useradd --uid $REMOTE_UID --gid $REMOTE_GID -m $REMOTE_USER
 
-FROM base AS builder
+FROM golang AS builder
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -56,7 +57,7 @@ RUN apt-get update -y && apt-get --no-install-recommends -y install file && \
 
 # Use distroless as minimal base image to package the manager binary
 # Refer to https://github.com/GoogleContainerTools/distroless for more details
-FROM gcr.io/distroless/static:nonroot AS production
+FROM distroless AS production
 ARG VERSION=""
 ARG BUILD_DATE=""
 

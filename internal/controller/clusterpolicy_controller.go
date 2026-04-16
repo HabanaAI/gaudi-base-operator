@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Intel Corporation. All Rights Reserved.
+Copyright 2024-2026 Intel Corporation. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -26,6 +26,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
@@ -59,6 +60,7 @@ type ClusterPolicyReconciler struct {
 	Finalizer              *finalizers.Finalizer
 	DriverReconciler       *DriverReconciler
 	DevicePluginReconciler *DevicePluginReconciler
+	DRAResourceDriver      *DRAResourceDriverReconciler
 	RuntimeReconciler      *RuntimeReconciler
 	FeatureDiscovery       *FeatureDiscoveryReconciler
 	BmcMonitoring          *BmcMonitoringReconciler
@@ -81,6 +83,11 @@ type ClusterPolicyReconciler struct {
 //+kubebuilder:rbac:groups=habanalabs.habana.ai,resources=clusterpolicies/finalizers,verbs=update
 //+kubebuilder:rbac:groups=habanalabs.habana.ai,resources=clusterpolicies/status,verbs=get;update;patch
 //+kubebuilder:rbac:groups=config.openshift.io,resources=proxies,verbs=get;list;watch
+//+kubebuilder:rbac:groups="resource.k8s.io",resources=resourceslices,verbs=get;list;watch;create;update;patch;delete
+//+kubebuilder:rbac:groups="resource.k8s.io",resources=resourceclaims,verbs=get
+//+kubebuilder:rbac:groups="resource.k8s.io",resources=deviceclasses,verbs=get;list;watch;create;update;patch;delete
+//+kubebuilder:rbac:groups="admissionregistration.k8s.io",resources=validatingadmissionpolicies,verbs=get;list;watch;create;update;patch;delete
+//+kubebuilder:rbac:groups="admissionregistration.k8s.io",resources=validatingadmissionpolicybindings,verbs=get;list;watch;create;update;patch;delete
 
 // Reconcile is part of the main kubernetes reconciliation loop which aims to
 // move the current state of the cluster closer to the desired state.
@@ -199,6 +206,9 @@ func (r *ClusterPolicyReconciler) Delete(ctx context.Context, cp *habanalabsv1.C
 	if err := r.DevicePluginReconciler.Delete(ctx, cp); err != nil {
 		return fmt.Errorf("deleting device plugin: %w", err)
 	}
+	if err := r.DRAResourceDriver.Delete(ctx, cp); err != nil {
+		return fmt.Errorf("deleting DRA resource driver: %w", err)
+	}
 	if err := r.DriverReconciler.Delete(ctx, cp); err != nil {
 		return fmt.Errorf("deleting driver: %w", err)
 	}
@@ -232,9 +242,40 @@ func (r *ClusterPolicyReconciler) ResourcesReconcilers(ctx context.Context, cp *
 		r.updateConditionFalse(ctx, cp, driverReadyConditionName, err.Error())
 		return fmt.Errorf("reconciling driver: %w", err)
 	}
-	if err := r.DevicePluginReconciler.Reconcile(ctx, cp); err != nil {
-		r.updateConditionFalse(ctx, cp, devicePluginReadyConditionName, err.Error())
-		return fmt.Errorf("reconciling device plugin: %w", err)
+	mode := cp.Spec.AcceleratorAllocationMode
+	if mode == "" {
+		mode = habanalabsv1.AcceleratorAllocationModeDevicePlugin
+	}
+
+	switch mode {
+	case habanalabsv1.AcceleratorAllocationModeDevicePlugin:
+		if err := r.reconcileAllocationMode(ctx, cp,
+			"dra-resource-driver",
+			r.DRAResourceDriver.Delete,
+			draResourceDriverReadyConditionName,
+		); err != nil {
+			return err
+		}
+		if err := r.DevicePluginReconciler.Reconcile(ctx, cp); err != nil {
+			r.updateConditionFalse(ctx, cp, devicePluginReadyConditionName, err.Error())
+			return fmt.Errorf("reconciling device plugin: %w", err)
+		}
+
+	case habanalabsv1.AcceleratorAllocationModeDRA:
+		if err := r.reconcileAllocationMode(ctx, cp,
+			"device-plugin",
+			r.DevicePluginReconciler.Delete,
+			devicePluginReadyConditionName,
+		); err != nil {
+			return err
+		}
+		if err := r.DRAResourceDriver.Reconcile(ctx, cp); err != nil {
+			r.updateConditionFalse(ctx, cp, draResourceDriverReadyConditionName, err.Error())
+			return fmt.Errorf("reconciling DRA resource driver: %w", err)
+		}
+
+	default:
+		return fmt.Errorf("unsupported accelerator_allocation_mode: %q", mode)
 	}
 	if err := r.RuntimeReconciler.Reconcile(ctx, cp); err != nil {
 		r.updateConditionFalse(ctx, cp, runtimeReadyConditionName, err.Error())
@@ -254,6 +295,59 @@ func (r *ClusterPolicyReconciler) ResourcesReconcilers(ctx context.Context, cp *
 	}
 
 	return nil
+}
+
+func (r *ClusterPolicyReconciler) reconcileAllocationMode(
+	ctx context.Context,
+	cp *habanalabsv1.ClusterPolicy,
+	disabledComponentName string,
+	disableDelete func(context.Context, *habanalabsv1.ClusterPolicy) error,
+	disableConditionName string,
+) error {
+	disabledComponentDeployed, err := r.componentDaemonSetExists(ctx, cp, disabledComponentName)
+	if err != nil {
+		return fmt.Errorf("checking %s deployment: %w", disabledComponentName, err)
+	}
+
+	if disabledComponentDeployed {
+		// Delete will set the condition to True with a disabled-mode message
+		if err := disableDelete(ctx, cp); err != nil {
+			r.updateConditionFalse(ctx, cp, disableConditionName, err.Error())
+			return fmt.Errorf("deleting %s while switching accelerator allocation mode: %w", disabledComponentName, err)
+		}
+	} else {
+		// Component was not deployed, so set the condition to True explicitly
+		message := fmt.Sprintf("Disabled by accelerator allocation mode: %s not deployed", disabledComponentName)
+		if err := updateStatusCondition(ctx, r.Client, cp, metav1.Condition{
+			Type:    disableConditionName,
+			Status:  metav1.ConditionTrue,
+			Reason:  disableConditionName,
+			Message: message,
+		}); err != nil {
+			return fmt.Errorf("updating %s status: %w", disabledComponentName, err)
+		}
+	}
+
+	return nil
+}
+
+func (r *ClusterPolicyReconciler) componentDaemonSetExists(ctx context.Context, cp *habanalabsv1.ClusterPolicy, component string) (bool, error) {
+	// DaemonSet name follows the convention "<clusterPolicyName>-<component>-ds"
+	dsName := fmt.Sprintf("%s-%s-ds", cp.Name, component)
+
+	var ds appsv1.DaemonSet
+	err := r.Client.Get(ctx, types.NamespacedName{
+		Namespace: r.OperatorNamespace,
+		Name:      dsName,
+	}, &ds)
+	if err != nil {
+		if errors.IsNotFound(err) {
+			return false, nil
+		}
+		return false, err
+	}
+
+	return true, nil
 }
 
 func (r *ClusterPolicyReconciler) updateConditionFalse(ctx context.Context, cp *habanalabsv1.ClusterPolicy, condName, msg string) {

@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Intel Corporation. All Rights Reserved.
+Copyright 2024-2026 Intel Corporation. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -53,6 +53,9 @@ type ClusterPolicySpecRuntimeConfiguration struct {
 	// +kubebuilder:validation:Enum=crio;containerd;docker
 	// Container engine type, one of: crio, containerd, docker.
 	ContainerEngine string `json:"container_engine"`
+
+	// Path where the container runtime configuration file is located. In case empty a default path will be used.
+	ContainerRuntimeConfigurationPath string `json:"container_runtime_configuration_path,omitempty"`
 
 	// Container runtime configuration to set for the selected container engine. In case empty a default configuration will be used.
 	EngineContainerRuntimeConfiguration string `json:"engine_container_runtime_configuration,omitempty"`
@@ -112,6 +115,11 @@ type ClusterPolicyContainer struct {
 	Resources ClusterPolicyContainerLimitsAndRequests `json:"resources,omitempty"`
 }
 
+// ClusterPolicyDRAResourceDriver defines DRA resource driver specific configuration.
+type ClusterPolicyDRAResourceDriver struct {
+	ClusterPolicyContainer `json:",inline"`
+}
+
 type ClusterPolicyFeatureDiscoverySpec struct {
 	Runner ClusterPolicyContainer `json:"runner"`
 
@@ -157,14 +165,27 @@ type ClusterPolicyDriverLoader struct {
 	FirmwareFlush bool `json:"firmware_flush,omitempty"`
 }
 
+const (
+	AcceleratorAllocationModeDevicePlugin = "device-plugin"
+	AcceleratorAllocationModeDRA          = "dra"
+)
+
 // ClusterPolicySpec defines the desired state of ClusterPolicy.
 type ClusterPolicySpec struct {
 	// Driver daemon set configuration.
 	Driver ClusterPolicySpecDriver `json:"driver"`
 
+	//+kubebuilder:validation:Enum=device-plugin;dra
+	//+kubebuilder:default=device-plugin
+	// Accelerator resource allocation mode.
+	AcceleratorAllocationMode string `json:"accelerator_allocation_mode,omitempty"`
+
 	//+kubebuilder:default={image: {repository: "vault.habana.ai/docker-k8s-device-plugin/docker-k8s-device-plugin", tag: "latest"}}
 	// Device plugin daemon set configuration.
 	DevicePlugin ClusterPolicyContainer `json:"device_plugin"`
+
+	// DRA resource driver daemon set configuration.
+	DRAResourceDriver ClusterPolicyDRAResourceDriver `json:"dra_resource_driver,omitempty"`
 
 	//+kubebuilder:default={runner: {image: {repository: "repository", tag: "latest"}}, configuration: {container_engine: "crio"}}
 	// Runtime daemon set and configmap configuration.

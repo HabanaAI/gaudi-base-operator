@@ -1,0 +1,7 @@
+apiVersion: habanalabs.habana.ai/v1
+kind: ClusterPolicy
+metadata:
+  name: habana-ai
+status:
+  (conditions[?type == 'Ready']):
+  - status: "True"

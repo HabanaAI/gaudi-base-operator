@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Intel Corporation. All Rights Reserved.
+Copyright 2024-2026 Intel Corporation. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -21,9 +21,11 @@ import (
 	"fmt"
 
 	habanalabsv1 "github.com/HabanaAI/habana-ai-operator/api/v1"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	errors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -87,6 +89,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, cp *habanalabsv1.ClusterPoli
 			case *corev1.Service:
 				currentObjKind.(*corev1.Service).Spec = v.Spec
 
+			case *resourcev1.DeviceClass:
+				currentObjKind.(*resourcev1.DeviceClass).Spec = v.Spec
+
 			case *rbacv1.ClusterRole:
 				currentObjKind.(*rbacv1.ClusterRole).Rules = v.Rules
 
@@ -100,6 +105,12 @@ func (r *Reconciler) Reconcile(ctx context.Context, cp *habanalabsv1.ClusterPoli
 			case *rbacv1.RoleBinding:
 				currentObjKind.(*rbacv1.RoleBinding).Subjects = v.Subjects
 				currentObjKind.(*rbacv1.RoleBinding).RoleRef = v.RoleRef
+
+			case *admissionregistrationv1.ValidatingAdmissionPolicy:
+				currentObjKind.(*admissionregistrationv1.ValidatingAdmissionPolicy).Spec = v.Spec
+
+			case *admissionregistrationv1.ValidatingAdmissionPolicyBinding:
+				currentObjKind.(*admissionregistrationv1.ValidatingAdmissionPolicyBinding).Spec = v.Spec
 
 			default:
 				return fmt.Errorf("unknown type: %T", v)

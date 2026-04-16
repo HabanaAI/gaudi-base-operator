@@ -245,13 +245,13 @@ func (r *RuntimeReconciler) generateDaemonSet(cp *habanalabsv1.ClusterPolicy) (*
 
 	resources := getResources(cp.Spec.Runtime.Runner.Resources, r.defaultResource)
 
-	engineConfiguration, err := r.getEngineConfiguration(cp.Spec.Runtime.Configuration.ContainerEngine)
+	engineConfiguration, err := r.getEngineConfiguration(cp)
 	if err != nil {
 		return nil, err
 	}
+
 	// Remove the file name from the mount directory
 	engineVolumePath := filepath.Dir(engineConfiguration.Path)
-
 	podTemplateSpec := daemonSet.Spec.Template
 
 	podTemplateSpec.Spec.ServiceAccountName = models.ServiceAccount(cp, r.component, r.namespace).Name
@@ -386,8 +386,7 @@ sleep infinity`, engineConfiguration.InstallationScript)},
 func (r *RuntimeReconciler) generateConfigMap(cp *habanalabsv1.ClusterPolicy) (*corev1.ConfigMap, error) {
 	cm := models.ConfigMap(cp, r.component, r.namespace)
 
-	containerEngine := cp.Spec.Runtime.Configuration.ContainerEngine
-	engineConfiguration, err := r.getEngineConfiguration(containerEngine)
+	engineConfiguration, err := r.getEngineConfiguration(cp)
 	if err != nil {
 		return nil, err
 	}
@@ -405,7 +404,8 @@ func (r *RuntimeReconciler) generateConfigMap(cp *habanalabsv1.ClusterPolicy) (*
 	return cm, nil
 }
 
-func (r *RuntimeReconciler) getEngineConfiguration(engine string) (engineConfiguration, error) {
+func (r *RuntimeReconciler) getEngineConfiguration(cp *habanalabsv1.ClusterPolicy) (engineConfiguration, error) {
+	engine := cp.Spec.Runtime.Configuration.ContainerEngine
 	var engineConfiguration engineConfiguration
 	engineTemplateBytes, err := fs.ReadFile(engineTemplates, fmt.Sprintf("engine_runtime_configurations/%s.yaml", engine))
 	if err != nil {
@@ -414,6 +414,10 @@ func (r *RuntimeReconciler) getEngineConfiguration(engine string) (engineConfigu
 	err = yaml.Unmarshal(engineTemplateBytes, &engineConfiguration)
 	if err != nil {
 		return engineConfiguration, err
+	}
+
+	if cp.Spec.Runtime.Configuration.ContainerRuntimeConfigurationPath != "" {
+		engineConfiguration.Path = cp.Spec.Runtime.Configuration.ContainerRuntimeConfigurationPath
 	}
 
 	templateVars := map[string]string{

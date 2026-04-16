@@ -262,6 +262,89 @@ func TestUpdateStatusCondition(t *testing.T) {
 	}
 }
 
+func TestUpsertStatusCondition(t *testing.T) {
+	tests := []struct {
+		name          string
+		clusterPolicy habanalabsv1.ClusterPolicy
+		condition     metav1.Condition
+		wantUpdated   bool
+		wantMessage   string
+	}{
+		{
+			name: "No-op when status and message are unchanged",
+			clusterPolicy: habanalabsv1.ClusterPolicy{
+				Status: habanalabsv1.ClusterPolicyStatus{
+					Conditions: []metav1.Condition{
+						{Type: "Ready", Reason: "Test", Status: metav1.ConditionTrue, Message: "Same"},
+					},
+				},
+			},
+			condition: metav1.Condition{Type: "Ready", Reason: "Test", Status: metav1.ConditionTrue, Message: "Same"},
+			wantUpdated: false,
+			wantMessage: "Same",
+		},
+		{
+			name: "Updates existing condition",
+			clusterPolicy: habanalabsv1.ClusterPolicy{
+				Status: habanalabsv1.ClusterPolicyStatus{
+					Conditions: []metav1.Condition{
+						{Type: "Ready", Reason: "Test", Status: metav1.ConditionTrue, Message: "Old"},
+					},
+				},
+			},
+			condition: metav1.Condition{Type: "Ready", Reason: "Test", Status: metav1.ConditionFalse, Message: "New"},
+			wantUpdated: true,
+			wantMessage: "New",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			updated := upsertStatusCondition(&tt.clusterPolicy, tt.condition)
+			require.Equal(t, tt.wantUpdated, updated)
+			require.Equal(t, tt.wantMessage, tt.clusterPolicy.Status.Conditions[0].Message)
+		})
+	}
+}
+
+func TestUpdateStatusConditionWithStaleObject(t *testing.T) {
+	ctx := context.TODO()
+
+	base := &habanalabsv1.ClusterPolicy{
+		ObjectMeta: metav1.ObjectMeta{Name: "clusterpolicy"},
+	}
+
+	k8sClient, _ := utils.CreateClientAndScheme(base)
+
+	stale := base.DeepCopy()
+
+	latest := &habanalabsv1.ClusterPolicy{}
+	err := k8sClient.Get(ctx, client.ObjectKey{Name: base.Name}, latest)
+	require.NoError(t, err)
+
+	err = updateStatusCondition(ctx, k8sClient, latest, metav1.Condition{
+		Type:    "Ready",
+		Status:  metav1.ConditionFalse,
+		Reason:  "Test",
+		Message: "latest update",
+	})
+	require.NoError(t, err)
+
+	err = updateStatusCondition(ctx, k8sClient, stale, metav1.Condition{
+		Type:    "Ready",
+		Status:  metav1.ConditionTrue,
+		Reason:  "Test",
+		Message: "stale update",
+	})
+	require.NoError(t, err)
+
+	current := &habanalabsv1.ClusterPolicy{}
+	err = k8sClient.Get(ctx, client.ObjectKey{Name: base.Name}, current)
+	require.NoError(t, err)
+	require.Len(t, current.Status.Conditions, 1)
+	require.Equal(t, "stale update", current.Status.Conditions[0].Message)
+}
+
 func TestImagePathRegExInvalid(t *testing.T) {
 	reposInvalid := []string{
 		"",

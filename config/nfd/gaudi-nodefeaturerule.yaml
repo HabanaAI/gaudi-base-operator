@@ -11,4 +11,5 @@ spec:
         - feature: pci.device
           matchExpressions:
             vendor: {op: In, value: ["1da3"]}
-            device: {op: In, value: ["1020", "1030", "1060", "1061", "1062"]}
+            device: {op: In, value: ["1020", "1030",
+                                     "1060", "1061", "1062", "1063"]}

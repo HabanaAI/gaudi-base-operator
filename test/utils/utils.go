@@ -27,9 +27,11 @@ import (
 	. "github.com/onsi/ginkgo/v2" //nolint:golint,revive
 	ocpapiconfigv1 "github.com/openshift/api/config/v1"
 	ocpimagev1 "github.com/openshift/api/image/v1"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -154,7 +156,9 @@ func CreateClientAndScheme(objects ...client.Object) (client.WithWatch, *runtime
 	scheme := runtime.NewScheme()
 	_ = corev1.AddToScheme(scheme)
 	_ = appsv1.AddToScheme(scheme)
+	_ = admissionregistrationv1.AddToScheme(scheme)
 	_ = habanalabsv1.AddToScheme(scheme)
+	_ = resourcev1.AddToScheme(scheme)
 	_ = rbacv1.AddToScheme(scheme)
 	_ = ocpimagev1.AddToScheme(scheme)
 	_ = ocpapiconfigv1.AddToScheme(scheme)

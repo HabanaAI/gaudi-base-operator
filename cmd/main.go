@@ -1,5 +1,5 @@
 /*
-Copyright 2024 Intel Corporation. All Rights Reserved.
+Copyright 2024-2026 Intel Corporation. All Rights Reserved.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -29,6 +29,8 @@ import (
 
 	ocpapiconfigv1 "github.com/openshift/api/config/v1"
 	ocpimagev1 "github.com/openshift/api/image/v1"
+	admissionregistrationv1 "k8s.io/api/admissionregistration/v1"
+	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -48,6 +50,12 @@ var (
 	scheme   = runtime.NewScheme()
 	setupLog = ctrl.Log.WithName("setup")
 )
+
+func init() {
+	// Register additional Kubernetes API schemes required by reconcilers.
+	utilruntime.Must(admissionregistrationv1.AddToScheme(scheme))
+	utilruntime.Must(resourcev1.AddToScheme(scheme))
+}
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
@@ -161,6 +169,7 @@ func main() {
 	finalizer := finalizers.NewFinalizer(client)
 	driver := controller.NewDriverReconciler(client, scheme, namespace, isOpenshift)
 	devicePlugin := controller.NewDevicePluginReconciler(client, scheme, namespace, isOpenshift)
+	draResourceDriver := controller.NewDRAResourceDriverReconciler(client, scheme, namespace, isOpenshift)
 	runtime := controller.NewRuntimeReconciler(client, scheme, namespace, isOpenshift)
 	metricExporter := controller.NewMetricExporterReconciler(client, scheme, namespace, isOpenshift)
 	fd := controller.NewFeatureDiscoveryReconciler(client, scheme, namespace, isOpenshift)
@@ -177,6 +186,7 @@ func main() {
 		Finalizer:              finalizer,
 		DriverReconciler:       driver,
 		DevicePluginReconciler: devicePlugin,
+		DRAResourceDriver:      draResourceDriver,
 		RuntimeReconciler:      runtime,
 		FeatureDiscovery:       fd,
 		BmcMonitoring:          bmcMonitoring,

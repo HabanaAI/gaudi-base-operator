@@ -7,6 +7,7 @@ DOCKER_REPO ?= $(ARTIFACTORY_SERVER)/$(ARTIFACTORY_DOCKER_REPO)/cicd
 SHORT_SHA=$(shell git rev-parse --short HEAD)
 VERSION ?= $(shell git rev-parse --abbrev-ref HEAD | grep -oE 'release/[0-9]+\.[0-9]+\.[0-9]+' || echo '0.0.1-a$(SHORT_SHA)')
 NAME ?= habana-ai-operator
+UPDATE_TYPE ?= patch
 # Set your IMG_NAME as argument to override the default value
 IMG_NAME ?= $(DOCKER_REPO)/kubernetes-operator/$(NAME)
 IMG ?= $(IMG_NAME):$(VERSION)
@@ -68,8 +69,19 @@ generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and
 
 .PHONY: update
 update:
+	if [ "$(UPDATE_TYPE)" = "patch" ]; then \
+		GO_MINOR=$$(awk '/^go / {split($$2, v, "."); print v[1] "." v[2]; exit}' go.mod) && \
+		go get go@$$GO_MINOR && \
+		go get toolchain@go$$GO_MINOR; \
+	else \
+		go get go@latest && \
+		go get toolchain@latest; \
+	fi
+	GO_VERSION=$$(awk '/^go / {print $$2; exit}' go.mod) && \
+		sed -i "s/FROM golang:.* AS golang/FROM golang:$$GO_VERSION AS golang/g" Dockerfile
 	go get -u ./...
 
+## Remember to 'export GOTOOLCHAIN=auto' before running this target to use the latest Go toolchain.
 .PHONY: upgrade
 upgrade: update tidy generate fmt vet
 
@@ -83,7 +95,7 @@ vet: ## Run go vet against code.
 
 .PHONY: tidy
 tidy: ## Run go mod tidy.
-	go mod tidy 
+	go mod tidy
 
 .PHONY: test
 test: manifests generate fmt vet envtest ## Run tests.
@@ -280,14 +292,14 @@ OPERATOR_SDK ?= $(LOCALBIN)/operator-sdk-$(OPERATOR_SDK_VERSION)
 YQ ?= $(LOCALBIN)/yq-$(YQ_VERSION)
 
 ## Tool Versions
-KUSTOMIZE_VERSION ?= v5.3.0
-CONTROLLER_TOOLS_VERSION ?= v0.14.0
-ENVTEST_VERSION ?= release-0.17
-GOLANGCI_LINT_VERSION ?= v2.7.2
+KUSTOMIZE_VERSION ?= v5.8.0
+CONTROLLER_TOOLS_VERSION ?= v0.20.0
+ENVTEST_VERSION ?= release-0.22
+GOLANGCI_LINT_VERSION ?= v2.8.0
 HELMIFY_VERSION ?= latest
-HELM_VERSION ?= v3.15.1
-OPERATOR_SDK_VERSION ?= v1.35.0
-YQ_VERSION ?= v4.44.2
+HELM_VERSION ?= v3.19.5
+OPERATOR_SDK_VERSION ?= v1.42.0
+YQ_VERSION ?= v4.50.1
 
 
 .PHONY: kustomize
@@ -372,7 +384,7 @@ PATCH_BUILD ?= $(shell echo $(PATCH_VERSION) | cut -d- -f2)
 CHANNELS ?= stable,$(MAJOR_VERSION).$(MINOR_VERSION)
 DEFAULT_CHANNEL ?= stable
 MIN_OPENSHIFT_VERSION ?= 4.12
-MAX_OPENSHIFT_VERSION ?= 4.20
+MAX_OPENSHIFT_VERSION ?= 4.21
 OPENSHIFT_MIN_OLM_VERSION := 1.9.0
 OPENSHIFT_MAX_OLM_VERSION := $(VERSION)
 

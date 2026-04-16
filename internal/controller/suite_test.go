@@ -27,6 +27,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	resourcev1 "k8s.io/api/resource/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
@@ -54,6 +55,9 @@ var _ = BeforeSuite(func() {
 	schemeEnv := scheme.Scheme
 
 	err := habanalabsv1.AddToScheme(schemeEnv)
+	Expect(err).NotTo(HaveOccurred())
+
+	err = resourcev1.AddToScheme(schemeEnv)
 	Expect(err).NotTo(HaveOccurred())
 
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))

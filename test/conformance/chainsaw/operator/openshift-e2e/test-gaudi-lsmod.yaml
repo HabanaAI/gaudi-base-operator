@@ -1,0 +1,22 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: gaudi-lsmod-test
+  namespace: habana-ai-operator
+spec:
+  completions: 1
+  backoffLimit: 0
+  template:
+    spec:
+      containers:
+      - name: pt
+        image: artifactory-kfs.habana-labs.com/docker/alpine:latest
+        command: ['nsenter', '--target', '1', '--', 'sh', '-c', 'lsmod | grep habanalabs']
+        securityContext:
+          privileged: true
+        resources:
+          limits:
+            habana.ai/gaudi: "1"
+      restartPolicy: Never
+      serviceAccountName: habana-ai-driver-sa

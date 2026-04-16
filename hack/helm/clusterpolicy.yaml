@@ -3,6 +3,7 @@ kind: ClusterPolicy
 metadata:
   name: {{ .Values.clusterpolicy.name }}
 spec:
+  accelerator_allocation_mode: {{ .Values.clusterpolicy.accelerator_allocation_mode }}
   {{- if .Values.clusterpolicy.image_registry }}
   image_registry: {{ $.Values.clusterpolicy.image_registry }}
   {{- end }}
@@ -93,6 +94,25 @@ spec:
       {{- end }}
       {{- if .Values.clusterpolicy.device_plugin.resources.requests.memory }}
         memory: {{ .Values.clusterpolicy.device_plugin.resources.requests.memory }}
+      {{- end }}
+  dra_resource_driver:
+    image:
+      repository: {{ .Values.clusterpolicy.dra_resource_driver.image.repository }}
+      tag: "{{ .Values.clusterpolicy.dra_resource_driver.image.tag }}"
+    resources:
+      limits:
+      {{- if .Values.clusterpolicy.dra_resource_driver.resources.limits.cpu }}
+        cpu: {{ .Values.clusterpolicy.dra_resource_driver.resources.limits.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.dra_resource_driver.resources.limits.memory }}
+        memory: {{ .Values.clusterpolicy.dra_resource_driver.resources.limits.memory }}
+      {{- end }}
+      requests:
+      {{- if .Values.clusterpolicy.dra_resource_driver.resources.requests.cpu }}
+        cpu: {{ .Values.clusterpolicy.dra_resource_driver.resources.requests.cpu }}
+      {{- end }}
+      {{- if .Values.clusterpolicy.dra_resource_driver.resources.requests.memory }}
+        memory: {{ .Values.clusterpolicy.dra_resource_driver.resources.requests.memory }}
       {{- end }}
   runtime:
     runner:

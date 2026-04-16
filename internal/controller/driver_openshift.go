@@ -104,6 +104,7 @@ func (r *DriverReconciler) getOpenshiftInstallerCommand(cp *habanalabsv1.Cluster
 	flushFirmwareCommand := r.getInitContainerFirmwareFlushCommand(cp)
 	dktInitArgs := fmt.Sprintf(`%s;
 rm -f /etc/yum/vars/releasever;
+dnf install --allowerasing -y dnf;
 dnf install --allowerasing -y curl ethtool;
 %s;
 %s;

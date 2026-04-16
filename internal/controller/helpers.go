@@ -28,7 +28,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 const (
@@ -81,27 +83,57 @@ func condStatus(cond bool) metav1.ConditionStatus {
 }
 
 func updateStatusCondition(ctx context.Context, client client.Client, cp *habanalabsv1.ClusterPolicy, condition metav1.Condition) error {
-	condition.LastTransitionTime = metav1.Now()
+	nn := types.NamespacedName{Name: cp.GetName(), Namespace: cp.GetNamespace()}
+	logger := log.FromContext(ctx).WithValues("component", "status-condition-updater", "name", nn.Name, "namespace", nn.Namespace, "reason", condition.Reason)
+	attempt := 0
 
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		attempt++
+		latest := &habanalabsv1.ClusterPolicy{}
+		if err := client.Get(ctx, nn, latest); err != nil {
+			return err
+		}
+
+		updated := upsertStatusCondition(latest, condition)
+		if !updated {
+			logger.V(1).Info("Skipping status condition update because condition is unchanged", "attempt", attempt)
+			*cp = *latest
+			return nil
+		}
+
+		if err := client.Status().Update(ctx, latest); err != nil {
+			if errors.IsConflict(err) {
+				logger.V(1).Info("Conflict while updating status condition, retrying", "attempt", attempt)
+			}
+			return err
+		}
+
+		if attempt > 1 {
+			logger.V(1).Info("Status condition update succeeded after retries", "attempt", attempt)
+		}
+		*cp = *latest
+		return nil
+	})
+}
+
+func upsertStatusCondition(cp *habanalabsv1.ClusterPolicy, condition metav1.Condition) bool {
 	// Update the existing condition from the slice if exists
-	updated := false
 	for i, currentCondition := range cp.Status.Conditions {
 		if condition.Reason == currentCondition.Reason {
 			// If no update is required do nothing
 			if currentCondition.Status == condition.Status && currentCondition.Message == condition.Message {
-				return nil
+				return false
 			}
+
+			condition.LastTransitionTime = metav1.Now()
 			cp.Status.Conditions[i] = condition
-			updated = true
-			break
+			return true
 		}
 	}
 
-	if !updated {
-		cp.Status.Conditions = append(cp.Status.Conditions, condition)
-	}
-
-	return client.Status().Update(ctx, cp)
+	condition.LastTransitionTime = metav1.Now()
+	cp.Status.Conditions = append(cp.Status.Conditions, condition)
+	return true
 }
 
 func getStatusConditionStatus(cp *habanalabsv1.ClusterPolicy, reason string) bool {

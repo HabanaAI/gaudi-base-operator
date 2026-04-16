@@ -11,6 +11,10 @@ spec:
   endpoints:
   - interval: 30s
     port: habana-metrics
+    metricRelabelings:
+    - action: replace
+      targetLabel: vendor
+      replacement: intel
   selector:
     matchLabels:
       app.kubernetes.io/component: metric-exporter

@@ -1,0 +1,23 @@
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: driver-test
+  namespace: habana-ai-operator
+spec:
+  completions: 1
+  backoffLimit: 3
+  template:
+    spec:
+      containers:
+      - name: pt
+        image: ($TEST_IMAGE)
+        command:
+        - /bin/bash
+        - -c
+        args:
+        - python -c "exec(\"import torch\nimport time\nimport sys\nimport habana_frameworks.torch.hpu as thpu\nimport habana_frameworks.torch.core as htcore\na = torch.tensor(1).to('hpu')\")"
+        securityContext:
+          privileged: true
+      restartPolicy: Never
+      serviceAccountName: habana-ai-driver-sa
