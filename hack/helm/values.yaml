@@ -8,15 +8,12 @@ clusterpolicy:
   driver:
     driver_loader:
       images:
-        rhel_9.2:
-          repository: docker.io/redhat/ubi9
-          tag: "9.2"
-        rhel_9.4:
-          repository: docker.io/redhat/ubi9
-          tag: "9.4"
         rhel_9.6:
           repository: docker.io/redhat/ubi9
           tag: "9.6"
+        rhel_9.8:
+          repository: docker.io/redhat/ubi9
+          tag: "9.8"
         ubuntu_22.04:
           repository: docker.io/ubuntu
           tag: "22.04"

@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-FROM golang:1.25.8 AS golang
+FROM golang:1.26.4 AS golang
 FROM gcr.io/distroless/static:nonroot AS distroless
 
 FROM golang AS workspace
@@ -42,7 +42,7 @@ COPY internal/ internal/
 # the docker BUILDPLATFORM arg will be linux/arm64 when for Apple x86 it will be linux/amd64. Therefore,
 # by leaving it empty we can ensure that the container and binary shipped on it will have the same platform.
 ENV GCFLAGS="all=-spectre=all -N -l"
-ENV ASMFLAGS="all=-spectre=all"
+ENV ASMFLAGS=""
 ENV LDFLAGS="all=-s -w"
 RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} go build ${GOFLAGS} -trimpath -mod=readonly -gcflags="${GCFLAGS}" -asmflags="${ASMFLAGS}" -ldflags="${LDFLAGS}" -a -o manager cmd/main.go
 RUN go get github.com/google/go-licenses && \

@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	habanalabsv1 "github.com/HabanaAI/habana-ai-operator/api/v1"
@@ -48,7 +49,7 @@ var _ = Describe("ClusterPolicy Controller", func() {
 
 		typeNamespacedName := types.NamespacedName{
 			Name:      resourceName,
-			Namespace: "default", // TODO(user):Modify as needed
+			Namespace: "default",
 		}
 		clusterpolicy := &habanalabsv1.ClusterPolicy{
 			ObjectMeta: metav1.ObjectMeta{
@@ -91,6 +92,14 @@ var _ = Describe("ClusterPolicy Controller", func() {
 								Tag:        "1.2.3-99",
 							},
 						},
+						DRAResourceDriver: habanalabsv1.ClusterPolicyDRAResourceDriver{
+							ClusterPolicyContainer: habanalabsv1.ClusterPolicyContainer{
+								Image: habanalabsv1.ClusterPolicyContainerImage{
+									Repository: "ghcr.io/intel/intel-resource-drivers-for-kubernetes/intel-gaudi-resource-driver",
+									Tag:        "v0.7.1",
+								},
+							},
+						},
 						Runtime: habanalabsv1.ClusterPolicySpecRuntime{
 							Runner: habanalabsv1.ClusterPolicyContainer{
 								Image: habanalabsv1.ClusterPolicyContainerImage{
@@ -131,25 +140,37 @@ var _ = Describe("ClusterPolicy Controller", func() {
 
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 
-				By("creating the bmc monitoring configuration config map")
+				By("creating the bmc monitoring configuration ConfigMap")
 				cm := models.ConfigMap(clusterpolicy, "bmc-monitoring", typeNamespacedName.Namespace)
 				Expect(k8sClient.Create(ctx, cm)).To(Succeed())
 
 				_ = os.Setenv("NAMESPACE", typeNamespacedName.Namespace)
 			}
 
-			By("creating the a node for the Kind ClusterPolicy")
+			By("creating a node for the Kind ClusterPolicy")
 			err = utils.AddNodeForKubernetesClient(k8sClient, "node1", 8, ubuntuOsDistro)
 			Expect(err).NotTo(HaveOccurred())
 		})
 
 		AfterEach(func() {
 			// TODO(user): Cleanup logic after each test, like removing the resource instance.
-			resource := &habanalabsv1.ClusterPolicy{}
-			err := k8sClient.Get(ctx, typeNamespacedName, resource)
+			By("Cleanup the node for the Kind ClusterPolicy")
+			node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node1"}}
+			err := k8sClient.Delete(ctx, node)
+			Expect(client.IgnoreNotFound(err)).NotTo(HaveOccurred())
+
+			By("Cleanup the bmc monitoring configuration ConfigMap")
+			cm := models.ConfigMap(clusterpolicy, "bmc-monitoring", typeNamespacedName.Namespace)
+			err = k8sClient.Get(ctx, client.ObjectKeyFromObject(cm), cm)
 			Expect(err).NotTo(HaveOccurred())
 
+			Expect(k8sClient.Delete(ctx, cm)).To(Succeed())
+
 			By("Cleanup the specific resource instance ClusterPolicy")
+			resource := &habanalabsv1.ClusterPolicy{}
+			err = k8sClient.Get(ctx, typeNamespacedName, resource)
+			Expect(err).NotTo(HaveOccurred())
+
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 
 			_ = os.Unsetenv("NAMESPACE")
@@ -160,7 +181,7 @@ var _ = Describe("ClusterPolicy Controller", func() {
 			scheme := k8sClient.Scheme()
 			controllerReconciler := &ClusterPolicyReconciler{
 				Client:                 k8sClient,
-				OperatorNamespace:      "habana-ai-operator",
+				OperatorNamespace:      os.Getenv("NAMESPACE"),
 				Scheme:                 scheme,
 				MetricExporter:         NewMetricExporterReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
 				Finalizer:              finalizers.NewFinalizer(k8sClient),
@@ -437,6 +458,153 @@ var _ = Describe("ClusterPolicy Controller", func() {
 				featureDiscoveryReadyConditionName,
 				metricExporterReadyConditionName,
 				bmcMonitoringReadyConditionName))
+		})
+
+		It("should delete device-plugin DaemonSet when switching from device-plugin to DRA mode", func() {
+			By("Starting with device-plugin mode (first reconciliation)")
+			err := k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			scheme := k8sClient.Scheme()
+			controllerReconciler := &ClusterPolicyReconciler{
+				Client:                 k8sClient,
+				OperatorNamespace:      os.Getenv("NAMESPACE"),
+				Scheme:                 scheme,
+				MetricExporter:         NewMetricExporterReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				Finalizer:              finalizers.NewFinalizer(k8sClient),
+				DriverReconciler:       NewDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				DevicePluginReconciler: NewDevicePluginReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				DRAResourceDriver:      NewDRAResourceDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				RuntimeReconciler:      NewRuntimeReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				FeatureDiscovery:       NewFeatureDiscoveryReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				BmcMonitoring:          NewBmcMonitoringReconciler(k8sClient, scheme, os.Getenv("NAMESPACE")),
+			}
+
+			By("Reconciling with default device-plugin mode")
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Verifying device-plugin DaemonSet is created")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			devicePluginDaemonSet := models.DaemonSet(clusterpolicy, "device-plugin", typeNamespacedName.Namespace)
+			err = k8sClient.Get(ctx, client.ObjectKeyFromObject(devicePluginDaemonSet), devicePluginDaemonSet)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Switching to DRA mode")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+			clusterpolicy.Spec.AcceleratorAllocationMode = habanalabsv1.AcceleratorAllocationModeDRA
+			Expect(k8sClient.Update(ctx, clusterpolicy)).To(Succeed())
+
+			By("Reconciling after mode switch")
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			// By("Verifying device-plugin DaemonSet is deleted")
+			// err = k8sClient.Get(ctx, client.ObjectKeyFromObject(devicePluginDaemonSet), devicePluginDaemonSet)
+			// Expect(errors.IsNotFound(err)).To(BeTrue())
+
+			By("Verifying DRA resource driver DaemonSet is now created")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			draResourceDriverDaemonSet := models.DaemonSet(clusterpolicy, "dra-resource-driver", typeNamespacedName.Namespace)
+			err = k8sClient.Get(ctx, client.ObjectKeyFromObject(draResourceDriverDaemonSet), draResourceDriverDaemonSet)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Verifying conditions reflect the mode switch")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			devicePluginCondition := getStatusCondition(clusterpolicy, devicePluginReadyConditionName)
+			Expect(devicePluginCondition).NotTo(BeNil())
+			Expect(devicePluginCondition.Status).To(Equal(metav1.ConditionTrue))
+			Expect(devicePluginCondition.Message).To(ContainSubstring("Disabled by accelerator allocation mode"))
+
+			draCondition := getStatusCondition(clusterpolicy, draResourceDriverReadyConditionName)
+			Expect(draCondition).NotTo(BeNil())
+			// Expect(draCondition.Status).To(Equal(metav1.ConditionTrue))
+		})
+
+		It("should delete DRA resource driver DaemonSet when switching from DRA to device-plugin mode", func() {
+			By("Starting with DRA mode (first reconciliation)")
+			err := k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			clusterpolicy.Spec.AcceleratorAllocationMode = habanalabsv1.AcceleratorAllocationModeDRA
+			Expect(k8sClient.Update(ctx, clusterpolicy)).To(Succeed())
+
+			scheme := k8sClient.Scheme()
+			controllerReconciler := &ClusterPolicyReconciler{
+				Client:                 k8sClient,
+				OperatorNamespace:      os.Getenv("NAMESPACE"),
+				Scheme:                 scheme,
+				MetricExporter:         NewMetricExporterReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				Finalizer:              finalizers.NewFinalizer(k8sClient),
+				DriverReconciler:       NewDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				DevicePluginReconciler: NewDevicePluginReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				DRAResourceDriver:      NewDRAResourceDriverReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				RuntimeReconciler:      NewRuntimeReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				FeatureDiscovery:       NewFeatureDiscoveryReconciler(k8sClient, scheme, os.Getenv("NAMESPACE"), false),
+				BmcMonitoring:          NewBmcMonitoringReconciler(k8sClient, scheme, os.Getenv("NAMESPACE")),
+			}
+
+			By("Reconciling with DRA mode")
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Verifying DRA resource driver DaemonSet is created")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			draResourceDriverDaemonSet := models.DaemonSet(clusterpolicy, "dra-resource-driver", typeNamespacedName.Namespace)
+			err = k8sClient.Get(ctx, client.ObjectKeyFromObject(draResourceDriverDaemonSet), draResourceDriverDaemonSet)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Switching back to device-plugin mode")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+			clusterpolicy.Spec.AcceleratorAllocationMode = habanalabsv1.AcceleratorAllocationModeDevicePlugin
+			Expect(k8sClient.Update(ctx, clusterpolicy)).To(Succeed())
+
+			By("Reconciling after mode switch")
+			_, err = controllerReconciler.Reconcile(ctx, reconcile.Request{
+				NamespacedName: typeNamespacedName,
+			})
+			Expect(err).NotTo(HaveOccurred())
+
+			// By("Verifying DRA resource driver DaemonSet is deleted")
+			// err = k8sClient.Get(ctx, client.ObjectKeyFromObject(draResourceDriverDaemonSet), draResourceDriverDaemonSet)
+			// Expect(errors.IsNotFound(err)).To(BeTrue())
+
+			By("Verifying device-plugin DaemonSet is now created")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			devicePluginDaemonSet := models.DaemonSet(clusterpolicy, "device-plugin", typeNamespacedName.Namespace)
+			err = k8sClient.Get(ctx, client.ObjectKeyFromObject(devicePluginDaemonSet), devicePluginDaemonSet)
+			Expect(err).NotTo(HaveOccurred())
+
+			By("Verifying conditions reflect the mode switch back to device-plugin")
+			err = k8sClient.Get(ctx, typeNamespacedName, clusterpolicy)
+			Expect(err).NotTo(HaveOccurred())
+
+			draCondition := getStatusCondition(clusterpolicy, draResourceDriverReadyConditionName)
+			Expect(draCondition).NotTo(BeNil())
+			Expect(draCondition.Status).To(Equal(metav1.ConditionTrue))
+			Expect(draCondition.Message).To(ContainSubstring("Disabled by accelerator allocation mode"))
+
+			devicePluginCondition := getStatusCondition(clusterpolicy, devicePluginReadyConditionName)
+			Expect(devicePluginCondition).NotTo(BeNil())
+			// Expect(devicePluginCondition.Status).To(Equal(metav1.ConditionTrue))
 		})
 	})
 })

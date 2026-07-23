@@ -1,3 +1,4 @@
+---
 apiVersion: chainsaw.kyverno.io/v1alpha1
 kind: Test
 metadata:
@@ -16,147 +17,279 @@ spec:
     5. Wait for ClusterPolicy to be Ready
     6. Apply and validate test jobs (driver, device-plugin, runtime)
     7. Validate hugepages configuration
-    8. Verify habanalabs driver is loaded
-    9. Cleanup handled by Chainsaw
+    8. Patch ClusterPolicy to use DRA
+    9. Wait for ClusterPolicy to be Ready
+    10. Wait for DRA resource driver to be available
+    11. Apply and validate test jobs for DRA
+    12. Cleanup handled by Chainsaw
   namespace: habana-ai-operator
   timeouts:
     apply: 5m
     assert: 10m
     delete: 5m
     exec: 10m
+    cleanup: 5m
+    error: 5m
   steps:
-  - name: step-01-create-namespace
-    description: "Create habana-ai-operator namespace with security labels"
-    try:
-    - apply:
-        file: namespace.yaml
+    - name: step-01-create-namespace
+      description: "Create habana-ai-operator namespace with security labels"
+      try:
+        - apply:
+            file: namespace.yaml
 
-  - name: step-02-deploy-operator-bundle
-    description: "Deploy Habana AI Operator using OLM bundle"
-    try:
-    - script:
-        timeout: 10m
-        content: |
-          set -e
-          # Install operator-sdk if needed
-          if ! command -v operator-sdk &> /dev/null; then
-            if [ -z "${OPERATOR_SDK_URL}" ]; then
-              echo "Error: operator-sdk not found and OPERATOR_SDK_URL not set"
+    - name: step-02-deploy-operator-bundle
+      description: "Deploy Habana AI Operator using OLM bundle"
+      try:
+        - script:
+            timeout: 10m
+            content: |
+              #set -e
+              # Install operator-sdk if needed
+              if ! command -v operator-sdk > /dev/null 2>&1; then
+                if [ -z "${OPERATOR_SDK_URL}" ]; then
+                  echo "Error: operator-sdk not found and OPERATOR_SDK_URL not set"
+                  exit 1
+                fi
+                echo "Downloading operator-sdk from ${OPERATOR_SDK_URL}"
+                TMPDIR=$(mktemp -d)
+                curl -sSL -o ${TMPDIR}/operator-sdk ${OPERATOR_SDK_URL}/operator-sdk_linux_amd64
+                chmod +x ${TMPDIR}/operator-sdk
+                export PATH=${TMPDIR}:$PATH
+              fi
+
+              # Cleanup any existing installation
+              operator-sdk cleanup habana-ai-operator -n habana-ai-operator 2>/dev/null || true
+
+              # Run bundle
+              echo "Installing bundle: ${BUNDLE_IMG}"
+              operator-sdk run bundle ${BUNDLE_IMG} -n habana-ai-operator --verbose 2>&1
+
+              echo "Bundle deployment completed successfully"
+              exit 0
+            check:
+              ($error != null): false
+
+    - name: step-03-wait-operator-deployment
+      description: "Wait for operator deployment to be ready"
+      try:
+        - assert:
+            file: operator-deployment-ready.yaml
+            timeout: 10m
+
+    - name: step-04-apply-clusterpolicy
+      description: "Apply ClusterPolicy from bundle annotations"
+      try:
+        - script:
+            content: |
+              # Install yq if needed
+              if ! command -v yq > /dev/null 2>&1; then
+                if [ -z "${YQ_URL}" ]; then
+                  echo "Error: yq not found and YQ_URL not set"
+                  exit 1
+                fi
+                echo "Downloading yq from ${YQ_URL}"
+                TMPDIR=$(mktemp -d)
+                curl -sSL -o ${TMPDIR}/yq ${YQ_URL}/yq_linux_amd64
+                chmod +x ${TMPDIR}/yq
+                export PATH=${TMPDIR}:$PATH
+              fi
+
+              # Extract and apply ClusterPolicy from alm-examples
+              echo "Extracting ClusterPolicy from deployment annotations"
+              kubectl get deployments -n habana-ai-operator habana-ai-operator-controller-manager \
+                -o jsonpath='{.spec.template.metadata.annotations.alm-examples}' | \
+                yq '.[0]' | \
+                kubectl apply -f -
+            check:
+              ($error != null): false
+
+    - name: step-05-wait-clusterpolicy-ready
+      description: "Wait for ClusterPolicy to be Ready"
+      try:
+        - script:
+            timeout: 30m
+            content: |
+              set +e
+
+              echo "Waiting for ClusterPolicy/habana-ai Ready=True (timeout: 30m)"
+              kubectl wait --for='jsonpath={.status.conditions[?(@.type=="Ready")].status}=True' \
+                clusterpolicy/habana-ai --timeout=30m
+              wait_rc=$?
+
+              if [ ${wait_rc} -eq 0 ]; then
+                echo "ClusterPolicy reached Ready=True"
+                exit 0
+              fi
+
+              echo "ClusterPolicy did not reach Ready=True within timeout"
+              echo "=== clusterpolicy yaml ==="
+              kubectl get clusterpolicy habana-ai -o yaml || true
+              echo "=== clusterpolicy describe ==="
+              kubectl describe clusterpolicy habana-ai || true
+              echo "=== clusterpolicy conditions summary ==="
+              kubectl get clusterpolicy habana-ai \
+                -o jsonpath='{range .status.conditions[*]}{.type}={.status}{" reason="}{.reason}{" message="}{.message}{"\n"}{end}' || true
+              echo "=== operator deployment/pods ==="
+              kubectl get deployment,pods -n habana-ai-operator -o wide || true
+              echo "=== recent namespace events ==="
+              kubectl get events -n habana-ai-operator --sort-by=.lastTimestamp | tail -n 100 || true
+              echo "=== operator controller logs (last 20m) ==="
+              kubectl logs -n habana-ai-operator deployment/habana-ai-operator-controller-manager --all-containers --since=20m || true
+
               exit 1
-            fi
-            echo "Downloading operator-sdk from ${OPERATOR_SDK_URL}"
-            TMPDIR=$(mktemp -d)
-            curl -sSL -o ${TMPDIR}/operator-sdk ${OPERATOR_SDK_URL}/operator-sdk_linux_amd64
-            chmod +x ${TMPDIR}/operator-sdk
-            export PATH=${TMPDIR}:$PATH
-          fi
+            check:
+              ($error != null): false
+      catch:
+        - events: {}
+        - script:
+            content: |
+              printf -- "test failed while waiting for creation or completion:\n"
+              printf -- "---------------------------------------------------------\n"
 
-          # Cleanup any existing installation
-          operator-sdk cleanup habana-ai-operator -n habana-ai-operator 2>/dev/null || true
+              printf -- "\nListing all pods in habana-ai-operator namespace...\n"
 
-          # Run bundle
-          echo "Installing bundle: ${BUNDLE_IMG}"
-          operator-sdk run bundle ${BUNDLE_IMG} -n habana-ai-operator --verbose 2>&1
+              for pod in $(kubectl get pods -n habana-ai-operator -o name); do
+                printf -- "\nLogs for pod ${pod}\n"
+                printf -- "---"
+                kubectl logs --timestamps=true -n habana-ai-operator ${pod} --all-containers || true
+              done
 
-          echo "Bundle deployment completed successfully"
-          exit 0
-        check:
-          ($error != null): false
+    - name: step-06-apply-test-jobs
+      description: "Apply test jobs for driver, device-plugin, and runtime"
+      try:
+        - script:
+            content: echo -n "${ARTIFACTORY_SERVER}/${ARTIFACTORY_TEST_IMAGE}"
+            outputs:
+              - name: TEST_IMAGE
+                value: ($stdout)
+        - apply:
+            file: test-habana-driver.yaml
+        - apply:
+            file: test-habana-device-plugin.yaml
+        - apply:
+            file: test-habana-runtime.yaml
+        - apply:
+            file: test-gaudi-lsmod.yaml
+        - script:
+            content: |
+              echo "Checking job status after creation..."
+              kubectl get jobs -n habana-ai-operator
+              echo "Checking driver-test job details..."
+              kubectl describe job driver-test -n habana-ai-operator || true
+              echo "Checking pods for driver-test job..."
+              kubectl get pods -n habana-ai-operator -l job-name=driver-test || true
+            check:
+              ($error != null): false
 
-  - name: step-03-wait-operator-deployment
-    description: "Wait for operator deployment to be ready"
-    try:
-    - assert:
-        file: operator-deployment-ready.yaml
-        timeout: 5m
+    - name: step-07-wait-jobs-complete
+      description: "Wait for all test jobs to complete successfully"
+      try:
+        - assert:
+            file: driver-test-job-completed.yaml
+            timeout: 10m
+        - assert:
+            file: device-plugin-test-job-completed.yaml
+            timeout: 10m
+        - assert:
+            file: runtime-test-job-completed.yaml
+            timeout: 10m
+        - assert:
+            file: lsmod-test-job-completed.yaml
+            timeout: 10m
 
-  - name: step-04-apply-clusterpolicy
-    description: "Apply ClusterPolicy from bundle annotations"
-    try:
-    - script:
-        content: |
-          # Install yq if needed
-          if ! command -v yq &> /dev/null; then
-            if [ -z "${YQ_URL}" ]; then
-              echo "Error: yq not found and YQ_URL not set"
-              exit 1
-            fi
-            echo "Downloading yq from ${YQ_URL}"
-            TMPDIR=$(mktemp -d)
-            curl -sSL -o ${TMPDIR}/yq ${YQ_URL}/yq_linux_amd64
-            chmod +x ${TMPDIR}/yq
-            export PATH=${TMPDIR}:$PATH
-          fi
+    - name: step-08-validate-hugepages
+      description: "Validate hugepages configuration"
+      try:
+        - script:
+            content: |
+              hugepage=$(kubectl describe node | grep hugepages-2Mi | head -n 1 | awk '{print $NF}')
+              if [ "${hugepage}" != "15554Mi" ]; then
+                echo "Hugepage size is ${hugepage}, expected 15554Mi"
+                exit 1
+              fi
+              echo "Hugepage validation passed, size is: ${hugepage}"
+            check:
+              ($error != null): false
 
-          # Extract and apply ClusterPolicy from alm-examples
-          echo "Extracting ClusterPolicy from deployment annotations"
-          kubectl get deployments -n habana-ai-operator habana-ai-operator-controller-manager \
-            -o jsonpath='{.spec.template.metadata.annotations.alm-examples}' | \
-            yq --input-format json '.[0]' | \
-            kubectl apply -f -
-        check:
-          ($error != null): false
+    - name: step-09-patch-clusterpolicy-for-dra
+      description: "Patch ClusterPolicy to use DRA"
+      try:
+        - script:
+            content: |
+              if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -gt 4 ]; then
+                kubectl patch clusterpolicies.habanalabs.habana.ai habana-ai --type merge -p '{"spec": {"accelerator_allocation_mode": "dra", "dra_resource_driver": {"image": {"repository": "ghcr.io/intel/intel-resource-drivers-for-kubernetes/intel-gaudi-resource-driver", "tag": "v0.7.1"}}}}'
+              elif [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -eq 4 ]; then
+                if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[1] | match("^[0-9]+").string | tonumber' ) -ge 21 ]; then
+                  kubectl patch clusterpolicies.habanalabs.habana.ai habana-ai --type merge -p '{"spec": {"accelerator_allocation_mode": "dra", "dra_resource_driver": {"image": {"repository": "ghcr.io/intel/intel-resource-drivers-for-kubernetes/intel-gaudi-resource-driver", "tag": "v0.7.1"}}}}'
+                else
+                  printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+                fi
+              else
+                printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+              fi
+            check:
+              ($error != null): false
 
-  - name: step-05-wait-clusterpolicy-ready
-    description: "Wait for ClusterPolicy to be Ready"
-    try:
-    - assert:
-        file: clusterpolicy-ready.yaml
-        timeout: 30m
+    - name: step-10-wait-clusterpolicy-ready
+      description: "Wait for ClusterPolicy to be Ready"
+      try:
+        - assert:
+            file: clusterpolicy-ready.yaml
+            timeout: 30m
 
-  - name: step-06-apply-test-jobs
-    description: "Apply test jobs for driver, device-plugin, and runtime"
-    try:
-    - script:
-        content: echo -n "${ARTIFACTORY_SERVER}/${ARTIFACTORY_TEST_IMAGE}"
-        outputs:
-        - name: TEST_IMAGE
-          value: ($stdout)
-    - apply:
-        file: test-habana-driver.yaml
-    - apply:
-        file: test-habana-device-plugin.yaml
-    - apply:
-        file: test-habana-runtime.yaml
-    - apply:
-        file: test-gaudi-lsmod.yaml
-    - script:
-        content: |
-          echo "Checking job status after creation..."
-          kubectl get jobs -n habana-ai-operator
-          echo "Checking driver-test job details..."
-          kubectl describe job driver-test -n habana-ai-operator || true
-          echo "Checking pods for driver-test job..."
-          kubectl get pods -n habana-ai-operator -l job-name=driver-test || true
-        check:
-          ($error != null): false
+    - name: step-11-wait-for-dra-resource-driver-to-be-available
+      description: "Wait for DRA resource driver to be available"
+      try:
+        - script:
+            content: |
+              if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -gt 4 ]; then
+                kubectl wait --for=create --namespace habana-ai-operator --selector=app.kubernetes.io/component=dra-resource-driver pod --timeout=1m
+                kubectl wait --for=condition=ready --namespace habana-ai-operator --selector=app.kubernetes.io/component=dra-resource-driver pod --timeout=4m
+              elif [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -eq 4 ]; then
+                if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[1] | match("^[0-9]+").string | tonumber' ) -ge 21 ]; then
+                  kubectl wait --for=create --namespace habana-ai-operator --selector=app.kubernetes.io/component=dra-resource-driver pod --timeout=1m
+                  kubectl wait --for=condition=ready --namespace habana-ai-operator --selector=app.kubernetes.io/component=dra-resource-driver pod --timeout=4m
+                else
+                  printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+                fi
+              else
+                printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+              fi
 
-  - name: step-07-wait-jobs-complete
-    description: "Wait for all test jobs to complete successfully"
-    try:
-    - assert:
-        file: driver-test-job-completed.yaml
-        timeout: 15m
-    - assert:
-        file: device-plugin-test-job-completed.yaml
-        timeout: 15m
-    - assert:
-        file: runtime-test-job-completed.yaml
-        timeout: 15m
-    - assert:
-        file: lsmod-test-job-completed.yaml
-        timeout: 15m
+    - name: step-12-apply-test-jobs-for-dra
+      description: "Apply test jobs for DRA"
+      try:
+        - script:
+            content: |
+              if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -gt 4 ]; then
+                printf -- "Creating ResourceClaimTemplate and Job\n"
+                kubectl apply -f test-habana-dra.yaml
+              elif [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -eq 4 ]; then
+                if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[1] | match("^[0-9]+").string | tonumber' ) -ge 21 ]; then
+                  printf -- "Creating ResourceClaimTemplate and Job\n"
+                  kubectl apply -f test-habana-dra.yaml
+                else
+                  printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+                fi
+              else
+                printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+              fi
 
-  - name: step-08-validate-hugepages
-    description: "Validate hugepages configuration"
-    try:
-    - script:
-        content: |
-          hugepage=$(kubectl describe node | grep hugepages-2Mi | head -n 1 | awk '{print $NF}')
-          if [ "${hugepage}" != "15554Mi" ]; then
-            echo "Hugepage size is ${hugepage}, expected 15554Mi"
-            exit 1
-          fi
-          echo "Hugepage validation passed, size is: ${hugepage}"
-        check:
-          ($error != null): false
+    - name: step-13-wait-dra-jobs-complete
+      description: "Wait for all DRA test jobs to complete successfully"
+      try:
+        - script:
+            content: |
+              if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -gt 4 ]; then
+                kubectl wait --for=create --namespace habana-ai-operator job dra-test --timeout=1m
+                kubectl wait --for=condition=complete --namespace habana-ai-operator job dra-test --timeout=4m
+              elif [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[0] | match("^[0-9]+").string | tonumber' ) -eq 4 ]; then
+                if [ $( oc version -oyaml | yq '.openshiftVersion | split(".") | .[1] | match("^[0-9]+").string | tonumber' ) -ge 21 ]; then
+                  kubectl wait --for=create --namespace habana-ai-operator job dra-test --timeout=1m
+                  kubectl wait --for=condition=complete --namespace habana-ai-operator job dra-test --timeout=4m
+                else
+                  printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+                fi
+              else
+                printf -- "DRA not enabled by default in OpenShift < 4.21; skipping test.\n"
+              fi

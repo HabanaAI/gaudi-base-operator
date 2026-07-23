@@ -148,6 +148,15 @@ func getStatusConditionStatus(cp *habanalabsv1.ClusterPolicy, reason string) boo
 	return false
 }
 
+func getStatusCondition(cp *habanalabsv1.ClusterPolicy, reason string) *metav1.Condition {
+	for i, condition := range cp.Status.Conditions {
+		if reason == condition.Reason {
+			return &cp.Status.Conditions[i]
+		}
+	}
+	return nil
+}
+
 func validateImageInput(img habanalabsv1.ClusterPolicyContainerImage) error {
 	if !isRepositoryValid(img.Repository) {
 		return fmt.Errorf("image repository is invalid: %s", img.Repository)
