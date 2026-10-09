@@ -117,20 +117,19 @@ func (r *DriverReconciler) getRhelInstallerCommand(cp *habanalabsv1.ClusterPolic
 		"make",
 		"wget",
 	}
-	args := fmt.Sprintf(`/bin/cp -rf /host/etc/yum.repos.d/* /etc/yum.repos.d;
-dnf install -y --allowerasing %s;
-%s;
-%s;
-%s;
-/usr/bin/habanalabs-installer.sh install --type k8s -y -v;
-%s;
-kill -SIGHUP $(pidof kubelet);
-echo "Finished installing habanalabs drivers"`,
-		strings.Join(requiredPackages, " "),
+	certs_update_command := "if [ -f /etc/pki/custom-ca/tls-ca-bundle.pem ]; then cp /etc/pki/custom-ca/tls-ca-bundle.pem /etc/pki/ca-trust/source/anchors/custom-tls-ca-bundle.pem; update-ca-trust extract; fi"
+	args := []string{
+		certs_update_command,
+		"/bin/cp -rf /host/etc/yum.repos.d/* /etc/yum.repos.d",
+		fmt.Sprintf("dnf install -y --allowerasing %s", strings.Join(requiredPackages, " ")),
 		envDevSettingsCommand,
 		r.getInstallerScriptCopyCmd(),
 		flushFirmwareCommand,
-		externalPortsCommand)
+		"/usr/bin/habanalabs-installer.sh install --type k8s -y -v",
+		externalPortsCommand,
+		"kill -SIGHUP $(pidof kubelet)",
+		"echo \"Finished installing habanalabs drivers\"",
+	}
 
-	return args
+	return strings.Join(args, ";\n")
 }

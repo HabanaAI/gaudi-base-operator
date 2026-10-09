@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	habanalabsv1 "github.com/HabanaAI/habana-ai-operator/api/v1"
 	ocpimagev1 "github.com/openshift/api/image/v1"
@@ -102,22 +103,22 @@ func (r *DriverReconciler) getOpenshiftInstallerCommand(cp *habanalabsv1.Cluster
 	externalPortsCommand := r.getInitContainerExternalPortsCommand(cp)
 	envDevSettingsCommand := r.getEnvDevSettingsCommand(cp)
 	flushFirmwareCommand := r.getInitContainerFirmwareFlushCommand(cp)
-	dktInitArgs := fmt.Sprintf(`%s;
-rm -f /etc/yum/vars/releasever;
-dnf install --allowerasing -y dnf;
-dnf install --allowerasing -y curl ethtool;
-%s;
-%s;
-%s;
-/usr/bin/habanalabs-installer.sh install --type k8s -y -v;
-%s;
-kill -SIGHUP $(pidof kubelet);
-echo "Finished installing habanalabs drivers"`,
+	certs_update_command := "if [ -f /etc/pki/custom-ca/tls-ca-bundle.pem ]; then cp /etc/pki/custom-ca/tls-ca-bundle.pem /etc/pki/ca-trust/source/anchors/custom-tls-ca-bundle.pem; update-ca-trust extract; fi"
+
+	args := []string{
+		certs_update_command,
 		updateFirmwarePathCommand,
+		"rm -f /etc/yum/vars/releasever",
+		"dnf install --allowerasing -y dnf",
+		"dnf install --allowerasing -y curl ethtool",
 		r.getInstallerScriptCopyCmd(),
 		envDevSettingsCommand,
 		flushFirmwareCommand,
-		externalPortsCommand)
+		"/usr/bin/habanalabs-installer.sh install --type k8s -y -v",
+		externalPortsCommand,
+		"kill -SIGHUP $(pidof kubelet)",
+		"echo \"Finished installing habanalabs drivers\"",
+	}
 
-	return dktInitArgs
+	return strings.Join(args, ";\n")
 }

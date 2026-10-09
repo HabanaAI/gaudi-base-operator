@@ -103,23 +103,22 @@ func (r *DriverReconciler) getUbuntuInstallerCommand(cp *habanalabsv1.ClusterPol
 		"udev",
 		"wget",
 	}
-	args := fmt.Sprintf(`/bin/rm -rf /etc/apt/*;
-/bin/cp -rf /host/etc/apt/* /etc/apt;
-apt update;
-apt-get install -y --no-install-recommends %s;
-/lib/systemd/systemd-udevd --daemon && udevadm control --reload-rules;
-%s;
-%s;
-%s;
-/usr/bin/habanalabs-installer.sh install --type k8s -y -v;
-%s;
-kill -SIGHUP $(pidof kubelet);
-echo "Finished installing habanalabs drivers"`,
-		strings.Join(requiredPackages, " "),
+	certs_update_command := "if [ -f /etc/pki/custom-ca/tls-ca-bundle.pem ]; then mkdir -p /usr/local/share/ca-certificates/custom && csplit -s -z -f /usr/local/share/ca-certificates/custom/ca- -b '%03d.crt' /etc/pki/custom-ca/tls-ca-bundle.pem '/-----BEGIN CERTIFICATE-----/' '{*}' && update-ca-certificates; fi"
+	args := []string{
+		"/bin/rm -rf /etc/apt/*",
+		"/bin/cp -rf /host/etc/apt/* /etc/apt",
+		"apt update",
+		fmt.Sprintf("apt-get install -y --no-install-recommends %s", strings.Join(requiredPackages, " ")),
+		"/lib/systemd/systemd-udevd --daemon && udevadm control --reload-rules",
+		certs_update_command,
 		envDevSettingsCommand,
 		r.getInstallerScriptCopyCmd(),
 		flushFirmwareCommand,
-		externalPortsCommand)
+		"/usr/bin/habanalabs-installer.sh install --type k8s -y -v",
+		externalPortsCommand,
+		"kill -SIGHUP $(pidof kubelet)",
+		"echo \"Finished installing habanalabs drivers\"",
+	}
 
-	return args
+	return strings.Join(args, ";\n")
 }

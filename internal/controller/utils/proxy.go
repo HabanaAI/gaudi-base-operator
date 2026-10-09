@@ -34,7 +34,7 @@ import (
 
 const (
 	CABundleConfigMapKey        = "ca-bundle.crt"
-	CABundleMountPath           = "/etc/pki/ca-trust/extracted/pem"
+	CABundleMountPath           = "/etc/pki/custom-ca"
 	CABundlePEMFile             = "tls-ca-bundle.pem"
 	CABundleVolumeName          = "ca-bundle"
 	HttpProxyKey                = "http_proxy"

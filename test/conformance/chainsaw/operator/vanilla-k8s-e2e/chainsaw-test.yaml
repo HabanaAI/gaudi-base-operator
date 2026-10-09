@@ -44,15 +44,20 @@ spec:
         - script:
             timeout: 10m
             content: |
+              EXTRA_ARGS=""
+              if [ -n "${CA_BUNDLE_PATH}" ]; then
+                EXTRA_ARGS="--from-file=ca-bundle.crt=${CA_BUNDLE_PATH}"
+              fi
               if [ -n "${HTTP_PROXY}" ]; then
-                kubectl create configmap proxy \
+                kubectl create configmap proxy-config \
                   --from-literal=http_proxy=${HTTP_PROXY} \
                   --from-literal=https_proxy=${HTTPS_PROXY} \
                   --from-literal=no_proxy=${NO_PROXY} \
                   --from-literal=HTTP_PROXY=${HTTP_PROXY} \
                   --from-literal=HTTPS_PROXY=${HTTPS_PROXY} \
                   --from-literal=NO_PROXY=${NO_PROXY} \
-                  -n habana-ai-operator --dry-run=client -o yaml | kubectl apply -f -
+                  ${EXTRA_ARGS} \
+                  -n habana-ai-operator --dry-run=client -o yaml | kubectl apply --server-side --field-manager=chainsaw -f -
               else
                 echo "No HTTP_PROXY set, skipping proxy configmap creation"
               fi
@@ -90,7 +95,7 @@ spec:
                 helm install habana-ai-operator "${ARTIFACTORY_HELM_REPO}/habana-ai-operator" \
                   --version "${VERSION}" \
                   -n habana-ai-operator \
-                  --set clusterpolicy.proxy.config_map_name=proxy
+                  --set clusterpolicy.proxy.config_map_name=proxy-config
               else
                 helm install habana-ai-operator "${ARTIFACTORY_HELM_REPO}/habana-ai-operator" \
                   --version "${VERSION}" \
@@ -128,7 +133,7 @@ spec:
       try:
         - assert:
             file: clusterpolicy-ready.yaml
-            timeout: 30m
+            timeout: 120m
 
     - name: step-06-apply-test-jobs
       description: "Apply test jobs for driver, device-plugin, and runtime"

@@ -1,7 +1,7 @@
 # Image URL to use all building/pushing image targets
 ARTIFACTORY_SERVER ?= vault.habana.ai
 ARTIFACTORY_DOCKER_REPO ?= habana-ai-operator
-ARTIFACTORY_DOCKER_CACHE ?= artifactory-kfs.habana-labs.com/docker
+ARTIFACTORY_DOCKER_CACHE ?= artifactory-kfs.iil.labsad.intel.com/docker
 ARTIFACTORY_HELM_REPO ?= $(ARTIFACTORY_SERVER)/gaudi-helm
 DOCKER_REPO ?= $(ARTIFACTORY_SERVER)/$(ARTIFACTORY_DOCKER_REPO)/cicd
 SHORT_SHA=$(shell git rev-parse --short HEAD)
@@ -12,6 +12,7 @@ UPDATE_TYPE ?= patch
 IMG_NAME ?= $(DOCKER_REPO)/kubernetes-operator/$(NAME)
 IMG ?= $(IMG_NAME):$(VERSION)
 TEST_IMG ?= $(ARTIFACTORY_SERVER)/$(ARTIFACTORY_TEST_IMAGE)
+CUSTOM_CA_CERT_DIR ?= ""
 
 ENVTEST_K8S_VERSION = 1.29.0
 
@@ -131,18 +132,25 @@ run: manifests generate fmt vet ## Run a controller from your host.
 # If you wish to build the manager image targeting other platforms you can use the --platform flag.
 # (i.e. docker build --platform linux/arm64). However, you must enable docker buildKit for it.
 # More info: https://docs.docker.com/develop/develop-images/build_enhancements/
-.PHONY: docker-build
-docker-build: ## Build docker image with the manager.
+docker-build-%:
+	$(eval SUFFIX=$(word 1,$(subst production,,$*)))
 	$(CONTAINER_TOOL) build \
 		--build-arg DOCKER_CACHE=$(ARTIFACTORY_DOCKER_CACHE) \
 		--build-arg DOCKER_REPO=$(DOCKER_REPO) \
 		--build-arg VERSION="$(VERSION)" \
 		--build-arg BUILD_DATE=`date -u +"%Y-%m-%dT%H:%M:%SZ"` \
-		-t ${IMG} .
+		--target $* \
+		-t ${IMG}${SUFFIX} .
+
+.PHONY: docker-build
+docker-build: docker-build-production docker-build-ubi9 ## Build docker image with the manager.
+
+docker-push-%:
+	$(eval SUFFIX=$(word 1,$(subst production,,$*)))
+	$(CONTAINER_TOOL) push ${IMG}${SUFFIX}
 
 .PHONY: docker-push
-docker-push: ## Push docker image with the manager.
-	$(CONTAINER_TOOL) push ${IMG}
+docker-push: docker-push-production
 
 # PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
 # architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
@@ -465,7 +473,8 @@ bundle: manifests kustomize operator-sdk sample yq ## Generate bundle manifests 
 	echo '  # OpenShift annotations.' >> $(BUNDLE_ANNOTATIONS_FILE)
 	echo '  com.redhat.openshift.versions: "$(OPENSHIFT_VERSIONS_LABEL)"' >> $(BUNDLE_ANNOTATIONS_FILE)
 	cat $(BUNDLE_CLUSTER_SERVICE_VERSION_FILE)
-	docker run -v ./bundle/manifests:/operator quay.io/operator-framework/operator-manifest-tools:latest pinning pin /operator
+	docker build -f .github/operator-manifest-tools.dockerfile --build-arg REGISTRY_CA_CERT_DIR="$(CUSTOM_CA_CERT_DIR)" -t operator-manifest-tools:latest .
+	docker run -v ./bundle/manifests:/operator operator-manifest-tools:latest pinning pin /operator
 
 .PHONY: bundle-build
 bundle-build: ## Build the bundle image.

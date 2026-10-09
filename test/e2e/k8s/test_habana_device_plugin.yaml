@@ -11,7 +11,7 @@ spec:
     spec:
       containers:
       - name: pt
-        image: artifactory-kfs.habana-labs.com/docker/alpine:latest
+        image: artifactory-kfs.iil.labsad.intel.com/docker/alpine:latest
         command:
         - /bin/sh
         - -c
