@@ -32,9 +32,9 @@ spec:
         requests:
           cpu: 2000m
           memory: 8Gi
-      repo_server: vault.habana.ai
-      repo_path: artifactory/gaudi-installer/repos
-      mlnx_ofed_repo_path: artifactory/gaudi-installer/deps
+      repo_server: repositories.intel.com/gaudisw
+      repo_path: gaudi-installer/repos
+      mlnx_ofed_repo_path: gaudi-installer/deps
       mlnx_ofed_version: mlnx-ofed-5.8-2.0.3.0-rhel8.4-x86_64.tar.gz
     driver_runner:
       image:

@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Intel Corporation
 # SPDX-License-Identifier: Apache-2.0
 
-FROM golang:1.26.7 AS golang
+FROM golang:1.27.4 AS golang
 FROM gcr.io/distroless/static:nonroot AS distroless
 FROM registry.access.redhat.com/ubi9/ubi-micro:latest as ubi9-base
 
